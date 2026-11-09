@@ -9,8 +9,8 @@ Last Updated: Initial Setup (M0 & M1)
 | **M0** | Environment audit & repository foundation | **IMPLEMENTED & TESTED** | Clean repository tree, docs, ADRs, test vectors, schema created. |
 | **M1** | Motion Engine (Quaternion, Calibration, Steering, Curves, Smoothing) | **IMPLEMENTED & TESTED** | 27/27 mathematical test vectors pass. Honor 200 hardware sensors verified via ADB (QTI Game Rotation Vector Type 15 & LSM6DSO Gyro/Accel at 200Hz). |
 | **M2** | Mobile Dashboard (Jetpack Compose, Analog Pedals, Multi-touch) | **IMPLEMENTED & TESTED** | 10/10 JUnit tests passed. Live APK deployed & running on Honor 200 (PID 31342). Verified 28% continuous drag & 0% safety return-to-zero. |
-| **M3** | Wireless Protocol & Mac Receiver Harness | **NOT STARTED** | Scheduled for Milestone 3. |
-| **M4** | macOS Companion & Keyboard/Mouse Adapter | **NOT STARTED** | Scheduled for Milestone 4. |
+| **M3** | Wireless Protocol & Mac Receiver Harness | **IMPLEMENTED & TESTED** | 12/12 unit tests pass. 94 real 56-byte UDP packets received over Wi-Fi from Honor 200 (10.167.84.54) with verified continuous analog throttle (27%->100%), CRC32 checks, and 0% safety release. |
+| **M4** | macOS Companion & Keyboard/Mouse Adapter | **NOT STARTED** | Next milestone. |
 | **M5** | Virtual Gamepad Feasibility Spike & Adapter | **NOT STARTED** | Scheduled for Milestone 5. |
 | **M6** | Profiles & Game Compatibility Catalogue | **NOT STARTED** | Scheduled for Milestone 6. |
 | **M7** | Hardening, Performance & Release Readiness | **NOT STARTED** | Scheduled for Milestone 7. |

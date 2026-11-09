@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import com.apexdrive.core.model.ControllerState
 import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.SteeringEngine
+import com.apexdrive.core.transport.UdpSender
 import com.apexdrive.feature.controller.DashboardCockpitScreen
 import com.apexdrive.feature.settings.SteeringSettingsScreen
 
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var rotationSensor: Sensor? = null
     private val steeringEngine = SteeringEngine()
+    private val udpSender = UdpSender("10.167.84.208", 53535)
 
     // Live raw sensor orientation state observed by Compose
     private val rawOrientationState = mutableStateOf(Quaternion.IDENTITY)
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 latencyMs = 4,
                 onStateUpdated = { state ->
                     lastTransmittedState = state
+                    udpSender.sendState(state)
                 },
                 onOpenSettings = { isSettingsOpen = true },
                 modifier = Modifier.fillMaxSize()
@@ -91,7 +94,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun neutralizeInputs() {
         // Immediately reset steering and pedal outputs to neutral center
-        lastTransmittedState = ControllerState.neutral()
+        val neutral = ControllerState.neutral()
+        lastTransmittedState = neutral
+        udpSender.sendState(neutral)
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
