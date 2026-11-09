@@ -23,13 +23,13 @@ import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringSettings
 
 /**
- * Main Landscape Racing Dashboard Screen derived from the user's reference image:
+ * Main Landscape Racing Dashboard Screen derived from the user reference image:
  * - Analog Brake Pedal on left
  * - Analog Gas Pedal on right
  * - Rotating sports steering wheel in center
  * - Secondary controls (D-Pad, Gear Selector, E-Brake, Headlights, Camera, Turn indicators)
  * - Calibration status & quick recalibration
- * - Lifecycle-safe pedal & steering neutralization
+ * - Non-overlapping layout with ergonomic thumb reach
  */
 @Composable
 fun DashboardCockpitScreen(
@@ -41,13 +41,11 @@ fun DashboardCockpitScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Controller state state holders
     var brakeValue by remember { mutableFloatStateOf(0.0f) }
     var gasValue by remember { mutableFloatStateOf(0.0f) }
     var secondaryState by remember { mutableStateOf(SecondaryControlsState()) }
     var isCalibrated by remember { mutableStateOf(steeringEngine.isCalibrated) }
 
-    // Live steering processing
     val processedSteering = remember(currentRawOrientation, isCalibrated) {
         steeringEngine.processOrientation(
             currentOrientation = currentRawOrientation,
@@ -55,7 +53,6 @@ fun DashboardCockpitScreen(
         )
     }
 
-    // Publish combined controller state whenever inputs change
     LaunchedEffect(processedSteering, brakeValue, gasValue, secondaryState) {
         val state = ControllerState(
             sessionId = "local-dev-session",
@@ -73,26 +70,26 @@ fun DashboardCockpitScreen(
         onStateUpdated(state)
     }
 
-    // Automotive Cockpit Background (Dark carbon / charcoal texture)
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF14171D),
+            Color(0xFF14171E),
             Color(0xFF0F1116),
-            Color(0xFF0A0C0E)
+            Color(0xFF090A0D)
         )
     )
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(backgroundBrush)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // TOP STATUS BAR (Connection, Latency, Calibration, Settings)
+        // 1. TOP HEADER BAR (Clean, Non-Overlapping)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter),
+                .height(38.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -102,8 +99,9 @@ fun DashboardCockpitScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF181C23))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .background(Color(0xFF181B22))
+                    .border(1.dp, Color(0xFF282F3B), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -112,15 +110,15 @@ fun DashboardCockpitScreen(
                         .background(if (isConnectedToMac) Color(0xFF00E676) else Color(0xFFFF5252))
                 )
                 Text(
-                    text = if (isConnectedToMac) "CONNECTED TO MAC ($latencyMs ms)" else "MAC SEARCHING...",
-                    color = Color(0xFFC0CAD6),
+                    text = if (isConnectedToMac) "CONNECTED ($latencyMs ms)" else "MAC SEARCHING...",
+                    color = Color(0xFFBAC5D4),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
 
-            // Calibration Banner
+            // Calibration Center Banner
             CalibrationOverlay(
                 isCalibrated = isCalibrated,
                 onCalibrateClicked = {
@@ -129,34 +127,34 @@ fun DashboardCockpitScreen(
                 }
             )
 
-            // Settings Entry Point
+            // Settings Gear
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF1E222A))
                     .border(1.dp, Color(0xFF2E3542), CircleShape)
             ) {
                 IconButton(onClick = onOpenSettings) {
-                    Text(text = "⚙", color = Color(0xFFC4CFDC), fontSize = 14.sp)
+                    Text(text = "⚙", color = Color(0xFFBAC5D4), fontSize = 15.sp)
                 }
             }
         }
 
-        // MAIN COCKPIT CONTROLS ROW
+        // 2. MAIN COCKPIT CONTROLS ROW
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .align(Alignment.BottomCenter),
+                .weight(1f)
+                .padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             // LEFT ZONE: Analog Brake Pedal + D-Pad + Aux Toggles
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Analog Brake Pedal (Amendment 1.1)
                 AnalogPedalView(
@@ -164,9 +162,9 @@ fun DashboardCockpitScreen(
                     onValueChanged = { brakeValue = it }
                 )
 
-                // D-Pad and Aux vehicle toggles (Headlights, Camera)
+                // D-Pad and Aux vehicle toggles (Headlights, Camera, Left Turn)
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     DPadControl(onDirectionChanged = {
@@ -200,7 +198,7 @@ fun DashboardCockpitScreen(
                 }
             }
 
-            // CENTER ZONE: Steering Wheel & Sensitivity Control
+            // CENTER ZONE: Sports Steering Wheel & Fine Sensitivity Slider
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -214,7 +212,7 @@ fun DashboardCockpitScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Fine Sensitivity Slider Bar
                 Row(
@@ -222,8 +220,9 @@ fun DashboardCockpitScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF161A20))
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .background(Color(0xFF161A21))
+                        .border(1.dp, Color(0xFF262D38), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
                 ) {
                     Text("SENSITIVITY", color = Color(0xFF7E8B9B), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                     var sens by remember { mutableFloatStateOf(steeringEngine.settings.sensitivity) }
@@ -234,7 +233,7 @@ fun DashboardCockpitScreen(
                             steeringEngine.settings = steeringEngine.settings.copy(sensitivity = it)
                         },
                         valueRange = 0.5f..2.0f,
-                        modifier = Modifier.width(130.dp),
+                        modifier = Modifier.width(120.dp),
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF00E5FF),
                             activeTrackColor = Color(0xFF00B0FF),
@@ -245,16 +244,15 @@ fun DashboardCockpitScreen(
                 }
             }
 
-            // RIGHT ZONE: Secondary Controls (Gear P/R/N/D, E-Brake) + Analog Gas Pedal
+            // RIGHT ZONE: Secondary Controls (Turn Right, Gear P/R/N/D, E-Brake) + Analog Gas Pedal
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Turn indicator right
                     RoundIconButton(
                         iconSymbol = "➡",
                         isActive = secondaryState.turnIndicatorRight,

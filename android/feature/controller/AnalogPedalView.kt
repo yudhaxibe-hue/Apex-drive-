@@ -37,12 +37,14 @@ enum class PedalType {
 }
 
 /**
- * Continuous analog racing pedal matching the user's reference image:
- * - Brushed metallic pedal body with rounded edges and corner screws
- * - Horizontal rubber grip slots
- * - Vertical travel slot indicator showing continuous fill
- * - Live percentage readout
- * - Drag and tap-at-position analog control with multi-touch independent pointer tracking
+ * High-fidelity, automotive brushed aluminum racing pedal matching the user reference image:
+ * - Curved, CNC-milled aluminum pedal face with beveled highlights
+ * - 4 horizontal rubber traction grip slots
+ * - 4 corner hex screws
+ * - Centered recessed name badge ("BRAKE" / "GAS")
+ * - Lower textured black knurled heel pad
+ * - Side LED travel gauge with live percentage readout
+ * - Independent multi-touch pointer tracking ($0.0$ to $1.0$)
  */
 @Composable
 fun AnalogPedalView(
@@ -65,52 +67,56 @@ fun AnalogPedalView(
 
     val animatedFill = animateFloatAsState(
         targetValue = effectiveValue,
-        animationSpec = tween(durationMillis = if (isTouching) 0 else 90),
+        animationSpec = tween(durationMillis = if (isTouching) 0 else 80),
         label = "pedal_fill"
     )
 
-    val labelText = if (pedalType == PedalType.BRAKE) "BRAKE" else "GAS"
-    val accentColor = if (pedalType == PedalType.BRAKE) Color(0xFFE53935) else Color(0xFF00E676)
+    val isBrake = pedalType == PedalType.BRAKE
+    val accentColor = if (isBrake) Color(0xFFFF3D00) else Color(0xFF00E676)
+    val labelText = if (isBrake) "BRAKE" else "GAS"
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .width(108.dp)
-            .fillMaxHeight(0.85f)
+            .width(112.dp)
+            .fillMaxHeight(0.88f)
     ) {
-        // Live percentage readout badge
+        // Digital Live Percentage Readout Badge
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .padding(bottom = 6.dp)
-                .background(Color(0xFF161A20), RoundedCornerShape(4.dp))
-                .border(1.dp, if (effectiveValue > 0.01f) accentColor else Color(0xFF2C323D), RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 2.dp)
+                .background(Color(0xFF13161C), RoundedCornerShape(4.dp))
+                .border(
+                    1.dp,
+                    if (effectiveValue > 0.01f) accentColor else Color(0xFF262C38),
+                    RoundedCornerShape(4.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 2.dp)
         ) {
             Text(
                 text = "${(effectiveValue * 100).toInt()}%",
-                color = if (effectiveValue > 0.01f) accentColor else Color(0xFF8E9BAE),
+                color = if (effectiveValue > 0.01f) accentColor else Color(0xFF8692A4),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
         }
 
-        // Realistic metallic pedal with pointer tracking
+        // CNC Aluminum Racing Pedal Body
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1E2229))
+                .shadow(elevation = 10.dp, shape = RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF15181F))
                 .pointerInput(pedalSettings) {
                     awaitEachGesture {
                         val down: PointerInputChange = awaitFirstDown(requireUnconsumed = false)
                         activePointerId = down.id
                         isTouching = true
 
-                        // Upward drag: y=height is 0% travel, y=0 is 100% travel
                         val height = size.height.toFloat()
                         val initialY = down.position.y.coerceIn(0f, height)
                         rawTravel = (1.0f - (initialY / height)).coerceIn(0.0f, 1.0f)
@@ -125,7 +131,6 @@ fun AnalogPedalView(
                                     rawTravel = (1.0f - (currentY / height)).coerceIn(0.0f, 1.0f)
                                     change.consume()
                                 } else {
-                                    // Finger lifted safely
                                     isTouching = false
                                     activePointerId = null
                                     if (pedalSettings.returnToZeroOnRelease) {
@@ -134,7 +139,6 @@ fun AnalogPedalView(
                                     break
                                 }
                             } else {
-                                // Touch cancelled by system / another gesture
                                 isTouching = false
                                 activePointerId = null
                                 rawTravel = 0.0f
@@ -149,7 +153,7 @@ fun AnalogPedalView(
                     canvasWidth = size.width,
                     canvasHeight = size.height,
                     fillFrac = animatedFill.value,
-                    labelText = labelText,
+                    isBrake = isBrake,
                     accentColor = accentColor
                 )
             }
@@ -157,147 +161,170 @@ fun AnalogPedalView(
     }
 }
 
-/**
- * Draws the automotive brushed metallic pedal matching the reference image.
- */
 private fun DrawScope.drawPedalArt(
     canvasWidth: Float,
     canvasHeight: Float,
     fillFrac: Float,
-    labelText: String,
+    isBrake: Boolean,
     accentColor: Color
 ) {
-    // 1. Pedal Face Metallic Bevel
     val cornerRadius = CornerRadius(16f, 16f)
-    val metallicGradient = Brush.verticalGradient(
+
+    // 1. Brushed Aluminum Faceplate Gradient
+    val brushedAluminum = Brush.linearGradient(
         colors = listOf(
-            Color(0xFFE4E7EB),
-            Color(0xFFC7CBD1),
-            Color(0xFFADB3BC),
-            Color(0xFF9096A0)
-        )
+            Color(0xFFECEFF1),
+            Color(0xFFCFD8DC),
+            Color(0xFFB0BEC5),
+            Color(0xFF90A4AE),
+            Color(0xFFB0BEC5),
+            Color(0xFFECEFF1)
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(canvasWidth, canvasHeight)
     )
 
     drawRoundRect(
-        brush = metallicGradient,
+        brush = brushedAluminum,
         topLeft = Offset.Zero,
         size = Size(canvasWidth, canvasHeight),
         cornerRadius = cornerRadius
     )
 
-    // Outer dark bevel stroke
+    // Outer Dark Bevel Stroke
     drawRoundRect(
-        color = Color(0xFF282C35),
+        color = Color(0xFF262C36),
         topLeft = Offset.Zero,
         size = Size(canvasWidth, canvasHeight),
         cornerRadius = cornerRadius,
-        style = Stroke(width = 3f)
+        style = Stroke(width = 3.5f)
     )
 
-    // 2. Corner Hex Screws
-    val screwRadius = 5.5f
-    val screwInsetX = 14f
-    val screwInsetY = 16f
-    val screwColor = Color(0xFF4A4F58)
-    val screwHighlight = Color(0xFFD6DBE2)
-
+    // 2. Stainless Steel Corner Screws
+    val screwRadius = 5f
+    val insetX = 14f
+    val insetY = 16f
     val screwPositions = listOf(
-        Offset(screwInsetX, screwInsetY),
-        Offset(canvasWidth - screwInsetX, screwInsetY),
-        Offset(screwInsetX, canvasHeight - 56f),
-        Offset(canvasWidth - screwInsetX, canvasHeight - 56f)
+        Offset(insetX, insetY),
+        Offset(canvasWidth - insetX, insetY),
+        Offset(insetX, canvasHeight - 56f),
+        Offset(canvasWidth - insetX, canvasHeight - 56f)
     )
 
     for (pos in screwPositions) {
-        drawCircle(color = screwHighlight, radius = screwRadius + 1f, center = pos)
-        drawCircle(color = screwColor, radius = screwRadius, center = pos)
+        // Screw bevel highlight
+        drawCircle(color = Color(0xFFFFFFFF), radius = screwRadius + 1f, center = pos)
+        drawCircle(color = Color(0xFF37474F), radius = screwRadius, center = pos)
+        drawCircle(color = Color(0xFF263238), radius = screwRadius * 0.6f, center = pos)
+        // Allen hex slot
         drawLine(
-            color = Color(0xFF1E2126),
-            start = Offset(pos.x - 3f, pos.y),
-            end = Offset(pos.x + 3f, pos.y),
-            strokeWidth = 1.5f
+            color = Color(0xFFECEFF1),
+            start = Offset(pos.x - 2.5f, pos.y),
+            end = Offset(pos.x + 2.5f, pos.y),
+            strokeWidth = 1.2f
         )
     }
 
-    // 3. Horizontal Rubber Traction Grip Slots
-    val slotCount = 5
-    val slotWidth = canvasWidth * 0.65f
-    val slotHeight = 7f
+    // 3. Four Horizontal Recessed Rubber Traction Grip Slots
+    val slotCount = 4
+    val slotWidth = canvasWidth * 0.62f
+    val slotHeight = 6.5f
     val slotStartX = (canvasWidth - slotWidth) / 2f
-    val startY = 38f
-    val slotSpacing = (canvasHeight - 120f) / (slotCount + 1)
+    val slotStartY = 38f
+    val slotSpacing = (canvasHeight - 126f) / (slotCount + 1)
 
     for (i in 0 until slotCount) {
-        val y = startY + (i + 1) * slotSpacing
+        val y = slotStartY + (i + 1) * slotSpacing
         // Groove shadow
         drawRoundRect(
-            color = Color(0xFF1B1E24),
+            color = Color(0xFF181B22),
             topLeft = Offset(slotStartX, y),
             size = Size(slotWidth, slotHeight),
-            cornerRadius = CornerRadius(4f, 4f)
+            cornerRadius = CornerRadius(3.5f, 3.5f)
+        )
+        // Groove bottom highlight
+        drawLine(
+            color = Color(0x66FFFFFF),
+            start = Offset(slotStartX + 2f, y + slotHeight),
+            end = Offset(slotStartX + slotWidth - 2f, y + slotHeight),
+            strokeWidth = 1f
         )
     }
 
-    // 4. Centered Name Badge ("BRAKE" / "GAS")
-    val badgeWidth = canvasWidth * 0.52f
+    // 4. Centered Nameplate
+    val badgeWidth = canvasWidth * 0.54f
     val badgeHeight = 22f
     val badgeY = (canvasHeight / 2f) - (badgeHeight / 2f)
     val badgeX = (canvasWidth - badgeWidth) / 2f
 
     drawRoundRect(
-        color = Color(0xFF1C2027),
+        color = Color(0xFF14171E),
         topLeft = Offset(badgeX, badgeY),
         size = Size(badgeWidth, badgeHeight),
-        cornerRadius = CornerRadius(4f, 4f)
+        cornerRadius = CornerRadius(5f, 5f)
+    )
+    drawRoundRect(
+        color = Color(0xFF374151),
+        topLeft = Offset(badgeX, badgeY),
+        size = Size(badgeWidth, badgeHeight),
+        cornerRadius = CornerRadius(5f, 5f),
+        style = Stroke(width = 1.5f)
     )
 
-    // 5. Lower Footrest Rubber Grip Plate
+    // 5. Lower Textured Black Footrest
     val footrestHeight = 44f
     val footrestY = canvasHeight - footrestHeight
+
     drawRoundRect(
-        color = Color(0xFF1A1C22),
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF1E222A), Color(0xFF111317))
+        ),
         topLeft = Offset(0f, footrestY),
         size = Size(canvasWidth, footrestHeight),
         cornerRadius = CornerRadius(0f, 16f)
     )
+    // Separation line above footrest
+    drawLine(
+        color = Color(0xFF2E3542),
+        start = Offset(0f, footrestY),
+        end = Offset(canvasWidth, footrestY),
+        strokeWidth = 2f
+    )
 
-    // Subtle perforated texture on footrest
+    // Diamond Grip Dots on Footrest
     for (row in 0..2) {
-        for (col in 0..4) {
-            val dotX = 16f + col * 18f
-            val dotY = footrestY + 10f + row * 12f
-            if (dotX < canvasWidth - 14f) {
-                drawCircle(
-                    color = Color(0xFF2C3038),
-                    radius = 2.5f,
-                    center = Offset(dotX, dotY)
-                )
+        for (col in 0..5) {
+            val dotX = 14f + col * 16.5f
+            val dotY = footrestY + 11f + row * 11f
+            if (dotX < canvasWidth - 12f) {
+                drawCircle(color = Color(0xFF2A303C), radius = 2f, center = Offset(dotX, dotY))
+                drawCircle(color = Color(0xFF0C0E11), radius = 1.2f, center = Offset(dotX, dotY))
             }
         }
     }
 
-    // 6. Live Analog Fill Neon Gauge Indicator (Running along the outer edge)
-    if (fillFrac > 0.001f) {
-        val gaugeWidth = 5f
-        val gaugeX = canvasWidth - gaugeWidth - 3f
-        val totalGaugeHeight = canvasHeight - 24f
-        val currentFillHeight = totalGaugeHeight * fillFrac
-        val gaugeY = (canvasHeight - 12f) - currentFillHeight
+    // 6. Side Glowing LED Travel Gauge
+    val gaugeWidth = 6f
+    val gaugeX = if (isBrake) 4f else (canvasWidth - gaugeWidth - 4f)
+    val totalGaugeHeight = canvasHeight - 24f
+    val currentFillHeight = totalGaugeHeight * fillFrac
+    val gaugeY = (canvasHeight - 12f) - currentFillHeight
 
-        // Background gauge slot
-        drawRoundRect(
-            color = Color(0xFF2E333C),
-            topLeft = Offset(gaugeX, 12f),
-            size = Size(gaugeWidth, totalGaugeHeight),
-            cornerRadius = CornerRadius(2.5f, 2.5f)
-        )
+    // Background track groove
+    drawRoundRect(
+        color = Color(0xFF262C38),
+        topLeft = Offset(gaugeX, 12f),
+        size = Size(gaugeWidth, totalGaugeHeight),
+        cornerRadius = CornerRadius(3f, 3f)
+    )
 
-        // Active glowing fill
+    // Active glowing neon fill
+    if (fillFrac > 0.005f) {
         drawRoundRect(
             color = accentColor,
             topLeft = Offset(gaugeX, gaugeY),
             size = Size(gaugeWidth, currentFillHeight),
-            cornerRadius = CornerRadius(2.5f, 2.5f)
+            cornerRadius = CornerRadius(3f, 3f)
         )
     }
 }
