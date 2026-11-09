@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApexDriveControllerState",
+  "description": "ApexDrive high-frequency controller state packet sent from phone to macOS companion.",
+  "type": "object",
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "description": "Protocol version identifier",
+      "minimum": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "description": "Active pairing session UUID to reject stale session packets"
+    },
+    "sequenceNumber": {
+      "type": "integer",
+      "description": "Monotonically increasing packet sequence number",
+      "minimum": 0
+    },
+    "timestampMs": {
+      "type": "integer",
+      "description": "Monotonic timestamp in milliseconds when packet was generated",
+      "minimum": 0
+    },
+    "steering": {
+      "type": "number",
+      "description": "Normalized steering angle [-1.0 = full left, 0.0 = center, +1.0 = full right]",
+      "minimum": -1.0,
+      "maximum": 1.0
+    },
+    "rawAngleDegrees": {
+      "type": "number",
+      "description": "Unclamped physical rotation angle in degrees for diagnostics"
+    },
+    "accelerator": {
+      "type": "number",
+      "description": "Normalized accelerator pedal value [0.0 = released, 1.0 = fully pressed]",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "brake": {
+      "type": "number",
+      "description": "Normalized brake pedal value [0.0 = released, 1.0 = fully pressed]",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "handbrake": {
+      "type": "boolean",
+      "description": "Emergency / handbrake active state"
+    },
+    "flags": {
+      "type": "object",
+      "properties": {
+        "calibrationValid": { "type": "boolean" },
+        "sensorValid": { "type": "boolean" },
+        "appActive": { "type": "boolean" }
+      },
+      "required": ["calibrationValid", "sensorValid", "appActive"]
+    }
+  },
+  "required": [
+    "protocolVersion",
+    "sessionId",
+    "sequenceNumber",
+    "timestampMs",
+    "steering",
+    "accelerator",
+    "brake",
+    "handbrake",
+    "flags"
+  ]
+}

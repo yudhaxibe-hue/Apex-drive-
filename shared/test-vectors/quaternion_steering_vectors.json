@@ -1,0 +1,87 @@
+{
+  "description": "Deterministic test vectors for ApexDrive quaternion swing-twist steering extraction, response curves, and calibration math.",
+  "vectors": [
+    {
+      "name": "Identity / Perfect Neutral",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [1.0, 0.0, 0.0, 0.0],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": 0.0,
+      "expected_steering_linear": 0.0,
+      "expected_steering_progressive": 0.0
+    },
+    {
+      "name": "Slight Left (-10 deg)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.9961947, 0.0, 0.0, -0.0871557],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": -10.0,
+      "expected_steering_linear": -0.2105,
+      "note": "Angle exceeds 5% dead zone (2 deg), smoothly scales."
+    },
+    {
+      "name": "Moderate Left (-25 deg)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.976296, 0.0, 0.0, -0.2164396],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": -25.0,
+      "expected_steering_linear": -0.6053
+    },
+    {
+      "name": "Strong Left (-40 deg, Full Lock)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.9396926, 0.0, 0.0, -0.3420201],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": -40.0,
+      "expected_steering_linear": -1.0,
+      "expected_steering_progressive": -1.0
+    },
+    {
+      "name": "Over-rotation Left (-55 deg, Clamped)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.8870108, 0.0, 0.0, -0.4617486],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": -55.0,
+      "expected_steering_linear": -1.0,
+      "expected_steering_progressive": -1.0
+    },
+    {
+      "name": "Slight Right (+10 deg)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.9961947, 0.0, 0.0, 0.0871557],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": 10.0,
+      "expected_steering_linear": 0.2105
+    },
+    {
+      "name": "Arbitrary Angle Calibration (Calibrated at 45 deg tilt, then rotated +20 deg)",
+      "calibrated_q0": [0.9238795, 0.3826834, 0.0, 0.0],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05
+    },
+    {
+      "name": "Pure Cross-Axis Tilt (Pitch/Roll Only, No Steering)",
+      "calibrated_q0": [1.0, 0.0, 0.0, 0.0],
+      "current_q": [0.9659258, 0.258819, 0.0, 0.0],
+      "steering_axis": [0.0, 0.0, 1.0],
+      "max_angle_degrees": 40.0,
+      "dead_zone": 0.05,
+      "expected_angle_degrees": 0.0,
+      "expected_steering_linear": 0.0,
+      "expected_steering_progressive": 0.0
+    }
+  ]
+}

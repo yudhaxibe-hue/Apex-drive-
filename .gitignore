@@ -1,0 +1,27 @@
+# Build artifacts
+.DS_Store
+*.swp
+*~
+
+# Gradle / Android
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+local.properties
+.idea/
+*.iml
+.cxx/
+
+# macOS / Xcode
+DerivedData/
+*.xcuserstate
+project.xcworkspace/
+xcuserdata/
+.build/
+*.ipa
+*.dSYM
+
+# Antigravity / Agent
+.agent/
