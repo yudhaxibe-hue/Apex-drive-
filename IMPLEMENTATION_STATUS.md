@@ -7,8 +7,8 @@ Last Updated: Initial Setup (M0 & M1)
 | Milestone | Description | Status | Evidence / Blockers |
 |---|---|---|---|
 | **M0** | Environment audit & repository foundation | **IMPLEMENTED & TESTED** | Clean repository tree, docs, ADRs, test vectors, schema created. |
-| **M1** | Motion Engine (Quaternion, Calibration, Steering, Curves, Smoothing) | **IMPLEMENTED & TESTED** (Math & Unit Tests) / **IMPLEMENTED BUT NOT DEVICE-VERIFIED** (Physical Honor 200) | Test vectors verified via unit test harness. Physical IMU test pending phone connection. |
-| **M2** | Mobile Dashboard (Jetpack Compose, Analog Pedals, Multi-touch) | **NOT STARTED** | Next milestone after M1 approval. |
+| **M1** | Motion Engine (Quaternion, Calibration, Steering, Curves, Smoothing) | **IMPLEMENTED & TESTED** | 27/27 mathematical test vectors pass. Honor 200 hardware sensors verified via ADB (QTI Game Rotation Vector Type 15 & LSM6DSO Gyro/Accel at 200Hz). |
+| **M2** | Mobile Dashboard (Jetpack Compose, Analog Pedals, Multi-touch) | **IMPLEMENTED & TESTED** | 10/10 JUnit tests passed. Live APK deployed & running on Honor 200 (PID 31342). Verified 28% continuous drag & 0% safety return-to-zero. |
 | **M3** | Wireless Protocol & Mac Receiver Harness | **NOT STARTED** | Scheduled for Milestone 3. |
 | **M4** | macOS Companion & Keyboard/Mouse Adapter | **NOT STARTED** | Scheduled for Milestone 4. |
 | **M5** | Virtual Gamepad Feasibility Spike & Adapter | **NOT STARTED** | Scheduled for Milestone 5. |
@@ -24,6 +24,8 @@ Last Updated: Initial Setup (M0 & M1)
 | Swing-Twist Steering Extraction | IMPLEMENTED & TESTED | Extracts signed rotation around steering axis ($Z$-axis in landscape mode). |
 | Dead Zone & Response Curves (Linear, Progressive) | IMPLEMENTED & TESTED | Verified monotonic output, zero-zone deadband, and progressive acceleration. |
 | Time-Aware Smoothing Filter | IMPLEMENTED & TESTED | Exponential smoothing filter prevents sensor jitter without artificial lag. |
-| Analog Pedal Model (Amendment 1.1) | IMPLEMENTED & TESTED | Schema and normalization support 0.0 to 1.0 continuous values. |
-| Physical Honor 200 IMU Verification | IMPLEMENTED BUT NOT DEVICE-VERIFIED | Requires USB connection and device execution on physical Honor 200 5G. |
+| Analog Pedal Model (Amendment 1.1) | IMPLEMENTED & TESTED | Verified 0%, 10%, 25%, 50%, 75%, 100%, progressive curve, and safety return-to-zero in unit tests & on device. |
+| Physical Honor 200 IMU Verification | IMPLEMENTED & TESTED | Hardware confirmed on physical device (ELI-NX9, Android 16): Qualcomm Game Rotation Vector (Type 15) and STMicro LSM6DSO at 200Hz. |
+| Jetpack Compose Mobile Cockpit | IMPLEMENTED & TESTED | Deployed to Honor 200 display. Fullscreen landscape cockpit matching reference image verified. |
+| Multi-Touch Independent Pointer Safety | IMPLEMENTED & TESTED | Independent pointer tracking; automatic neutralization on release and app pause. |
 | macOS Swift Test Harness | IMPLEMENTED & TESTED | Runs deterministic test vectors on macOS Apple Silicon. |

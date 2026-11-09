@@ -55,6 +55,7 @@ class SteeringEngine(
         if (!calibrationManager.isCalibrated) {
             return ProcessedSteering(
                 normalizedSteering = 0.0f,
+                rawSteering = 0.0f,
                 rawAngleDegrees = 0.0f,
                 isDeadZoneActive = false,
                 isCalibrationValid = false

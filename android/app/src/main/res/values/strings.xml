@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ApexDrive</string>
+    <string name="calibrate_centre">Calibrate Centre</string>
+    <string name="recalibrate">Recalibrate</string>
+    <string name="hold_still_to_calibrate">Hold phone comfortably steady, then tap Calibrate</string>
+    <string name="brake_label">BRAKE</string>
+    <string name="gas_label">GAS</string>
+    <string name="handbrake_label">E-BRAKE</string>
+</resources>
