@@ -5,6 +5,7 @@ public enum RoutingStatus: Equatable, Sendable {
     case unconfiguredApp(bundleId: String?)
     case pausedSelfFocused
     case emergencyDisabled
+    case profileCorruptOrIncompatible(reason: String)
     case adapterUnavailable(String)
     case active(profileName: String, adapterName: String)
 
@@ -18,6 +19,8 @@ public enum RoutingStatus: Equatable, Sendable {
             return "Paused (ApexDrive Focused) — Switch to Target App/Game"
         case .emergencyDisabled:
             return "EMERGENCY DISABLED — Output Blocked"
+        case .profileCorruptOrIncompatible(let reason):
+            return "FAIL-CLOSED Profile Error: \(reason)"
         case .adapterUnavailable(let reason):
             return "Adapter Unavailable: \(reason)"
         case .active(let profileName, let adapterName):
@@ -77,6 +80,13 @@ public final class InputRouter: @unchecked Sendable {
             return lastRoutingStatus
         }
 
+        if let storeErr = profileStore.storeFailureReason {
+            keyboardAdapter.releaseAllInputs(reason: "Profile store corrupt/incompatible")
+            virtualGamepadAdapter.releaseAllInputs(reason: "Profile store corrupt/incompatible")
+            lastRoutingStatus = .profileCorruptOrIncompatible(reason: storeErr)
+            return lastRoutingStatus
+        }
+
         // Prevent keystrokes from firing into ApexDrive's own settings/UI text boxes
         if let selfId = selfBundleIdentifier, foregroundApp.bundleIdentifier == selfId {
             keyboardAdapter.releaseAllInputs(reason: "ApexDrive window focused")
@@ -93,6 +103,13 @@ public final class InputRouter: @unchecked Sendable {
         guard let profile = resolvedProfile(for: foregroundApp) else {
             keyboardAdapter.releaseAllInputs(reason: "Foreground app unconfigured")
             lastRoutingStatus = .unconfiguredApp(bundleId: foregroundApp.bundleIdentifier)
+            return lastRoutingStatus
+        }
+
+        if let validationErr = ProfileStore.validate(profile) {
+            keyboardAdapter.releaseAllInputs(reason: "Incompatible profile")
+            let msg = validationErr.localizedDescription
+            lastRoutingStatus = .profileCorruptOrIncompatible(reason: msg)
             return lastRoutingStatus
         }
 

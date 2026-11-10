@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apexdrive.local/schema/game-profile.schema.json",
+  "title": "ApexDrive Game Profile (Schema v1)",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "profileId",
+    "displayName",
+    "match",
+    "inputMode",
+    "keyboardMapping",
+    "steering",
+    "evidence"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Profile format version; mismatched versions fail closed."
+    },
+    "profileId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "match": {
+      "type": "object",
+      "properties": {
+        "bundleIdentifier": {
+          "type": ["string", "null"]
+        },
+        "browser": {
+          "type": ["string", "null"]
+        },
+        "browserUrlHint": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputMode": {
+      "type": "string",
+      "enum": ["keyboardMouse", "virtualGamepad"]
+    },
+    "keyboardMapping": {
+      "type": "object",
+      "required": [
+        "steerLeftKey",
+        "steerRightKey",
+        "acceleratorKey",
+        "brakeKey",
+        "handbrakeKey",
+        "steerThreshold",
+        "pedalThreshold"
+      ],
+      "properties": {
+        "steerLeftKey": { "type": "string" },
+        "steerRightKey": { "type": "string" },
+        "acceleratorKey": { "type": "string" },
+        "brakeKey": { "type": "string" },
+        "handbrakeKey": { "type": "string" },
+        "turnLeftKey": { "type": "string" },
+        "turnRightKey": { "type": "string" },
+        "headlightsKey": { "type": "string" },
+        "cameraKey": { "type": "string" },
+        "hornKey": { "type": "string" },
+        "gearUpKey": { "type": "string" },
+        "gearDownKey": { "type": "string" },
+        "dPadUpKey": { "type": "string" },
+        "dPadDownKey": { "type": "string" },
+        "dPadLeftKey": { "type": "string" },
+        "dPadRightKey": { "type": "string" },
+        "paddleMinusKey": { "type": "string" },
+        "paddlePlusKey": { "type": "string" },
+        "steerThreshold": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.95
+        },
+        "pedalThreshold": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.95
+        }
+      }
+    },
+    "steering": {
+      "type": "object",
+      "properties": {
+        "deadZone": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.4
+        },
+        "responseCurve": {
+          "type": "string",
+          "enum": ["linear", "progressive"]
+        },
+        "maxAngleDegrees": {
+          "type": "number",
+          "minimum": 10.0,
+          "maximum": 180.0
+        },
+        "invertSteering": {
+          "type": "boolean"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["status", "notes"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["untested", "inputVerified", "gameVerified", "limited", "unsupported"]
+        },
+        "notes": { "type": "string" },
+        "gameVersion": { "type": ["string", "null"] },
+        "source": { "type": ["string", "null"] },
+        "testedOnMacOS": { "type": ["string", "null"] },
+        "lastTestedDate": { "type": ["string", "null"] },
+        "steeringBehaviorNote": { "type": ["string", "null"] },
+        "pedalBehaviorNote": { "type": ["string", "null"] },
+        "knownLimitations": { "type": ["string", "null"] }
+      }
+    },
+    "showsSecondaryControlsOnPhone": {
+      "type": "boolean"
+    }
+  }
+}

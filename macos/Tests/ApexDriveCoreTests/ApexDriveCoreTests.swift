@@ -305,7 +305,7 @@ final class ApexDriveCoreTests: XCTestCase {
             keyboardMapping: KeyboardMappingConfig(),
             evidence: ProfileEvidence(status: .untested, notes: "Requires M5 virtual controller")
         )
-        store.upsert(vPadProfile)
+        try store.upsert(vPadProfile)
 
         let router = InputRouter(
             keyboardAdapter: kbAdapter,
@@ -347,5 +347,107 @@ final class ApexDriveCoreTests: XCTestCase {
         XCTAssertEqual(Array(desc.prefix(6)), [0x05, 0x01, 0x09, 0x05, 0xA1, 0x01])
         // Ends cleanly with physical + application End Collection (0xC0, 0xC0)
         XCTAssertEqual(Array(desc.suffix(2)), [0xC0, 0xC0])
+    }
+
+    func testCorruptProfileStoreFailsClosedUntilResetToBuiltInDefaults() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apexdrive-corrupt-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let corruptURL = tempDir.appendingPathComponent("profiles.json")
+        try "{ not valid json !!!".write(to: corruptURL, atomically: true, encoding: .utf8)
+
+        let store = ProfileStore(storageURL: corruptURL, loadDefaultsIfMissing: true)
+        XCTAssertNotNil(store.storeFailureReason)
+        XCTAssertTrue(store.profiles.isEmpty)
+
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let router = InputRouter(
+            keyboardAdapter: KeyboardMouseAdapter(sink: sink),
+            profileStore: store,
+            selfBundleIdentifier: "com.apexdrive.Desktop"
+        )
+        let pkt = try PacketCodec.decode(
+            PacketCodec.encode(sessionId: 7, sequence: 1, timestampMs: 100, steering: -0.9, rawAngle: -40, accelerator: 1.0, brake: 0)
+        )
+        let textEdit = ForegroundAppInfo(displayName: "TextEdit", bundleIdentifier: "com.apple.TextEdit", processIdentifier: 10)
+        let status = router.routePacket(pkt, foregroundApp: textEdit)
+        guard case .profileCorruptOrIncompatible = status else {
+            XCTFail("Expected fail-closed .profileCorruptOrIncompatible, got \(status)")
+            return
+        }
+        XCTAssertTrue(sink.events.isEmpty)
+
+        // Recover via resetToBuiltInProfiles() -> routing resumes safely
+        store.resetToBuiltInProfiles()
+        XCTAssertNil(store.storeFailureReason)
+        XCTAssertFalse(store.profiles.isEmpty)
+        let recoveredStatus = router.routePacket(pkt, foregroundApp: textEdit)
+        guard case .active = recoveredStatus else {
+            XCTFail("Expected .active after profile store recovery, got \(recoveredStatus)")
+            return
+        }
+        XCTAssertFalse(sink.events.isEmpty)
+    }
+
+    func testProfileValidationImportExportDuplicateAndDPadPaddleRouting() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apexdrive-profile-rw-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let fileURL = tempDir.appendingPathComponent("profiles.json")
+
+        let store = ProfileStore(storageURL: fileURL, loadDefaultsIfMissing: true)
+        XCTAssertGreaterThanOrEqual(store.profiles.count, 7)
+
+        // Browser bundles (Safari, Chrome, Brave) must NOT auto-match blindly without manual override (Spec §7.4)
+        XCTAssertNil(store.matchProfile(forBundleIdentifier: "com.apple.Safari"))
+        XCTAssertNil(store.matchProfile(forBundleIdentifier: "com.google.Chrome"))
+
+        // Duplicate & modify profile + persist to disk + reload
+        let copy = try store.duplicateProfile(profileId: "apex-browser-arrows")
+        XCTAssertNotNil(copy)
+        var edited = try XCTUnwrap(copy)
+        edited.displayName = "Verified Custom Browser Car Test"
+        edited.evidence.status = .inputVerified
+        try store.upsert(edited)
+
+        // Reject corrupt or schema-mismatched import without destroying existing store
+        let badSchemaData = try JSONEncoder().encode([
+            GameProfile(
+                schemaVersion: 99,
+                profileId: "bad-schema",
+                displayName: "Future Schema",
+                match: ProfileMatchCriteria(),
+                evidence: ProfileEvidence(status: .untested, notes: "Invalid")
+            )
+        ])
+        XCTAssertThrowsError(try store.importJSON(badSchemaData))
+
+        let reloaded = ProfileStore(storageURL: fileURL, loadDefaultsIfMissing: false)
+        XCTAssertNil(reloaded.storeFailureReason)
+        XCTAssertEqual(reloaded.profile(withId: edited.profileId)?.displayName, "Verified Custom Browser Car Test")
+
+        // Verify D-Pad & Paddle key events through KeyboardMouseAdapter
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let adapter = KeyboardMouseAdapter(sink: sink)
+        let dpadPaddlePkt = try PacketCodec.decode(
+            PacketCodec.encode(
+                sessionId: 10,
+                sequence: 1,
+                timestampMs: 500,
+                steering: 0.0,
+                rawAngle: 0.0,
+                accelerator: 0.0,
+                brake: 0.0,
+                flags: 0x0E | 0x20, // appActive + calValid + sensorValid + paddlePlus ('E' = 14)
+                gear: 3,
+                dPad: 1 // UP -> Arrow Up (126) in apex-browser-arrows -> paddlePlus ('E'=14), dPadUp ('W'=13)
+            )
+        )
+        let browserArrowProfile = try XCTUnwrap(store.profile(withId: "apex-browser-arrows"))
+        adapter.apply(packet: dpadPaddlePkt, profile: browserArrowProfile)
+        XCTAssertEqual(adapter.currentlyHeldKeyCodes, Set([13, 14]))
     }
 }

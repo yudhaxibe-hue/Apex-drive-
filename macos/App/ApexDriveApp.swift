@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import ApexDriveCore
 
 final class ApexDriveAppDelegate: NSObject, NSApplicationDelegate {
@@ -187,6 +188,31 @@ struct HomeDashboardView: View {
                 )
             }
 
+            if let storeError = coordinator.profileStoreError {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.red)
+                        .font(.title2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Corrupt or Incompatible Profiles Store (Fail-Closed)")
+                            .font(.headline)
+                        Text(storeError)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset Default Profiles") {
+                        coordinator.resetProfilesToDefaults()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+                .padding()
+                .background(Color.red.opacity(0.14))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.5), lineWidth: 1))
+                .cornerRadius(10)
+            }
+
             if !coordinator.isAccessibilityGranted {
                 HStack(spacing: 12) {
                     Image(systemName: "hand.raised.fill")
@@ -336,14 +362,22 @@ struct GameDetectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Foreground App Detection & Manual Override")
+            Text("Foreground App Detection & Browser Test Screen")
                 .font(.largeTitle.bold())
 
-            InfoCard(
-                title: "Current Frontmost Application",
-                value: coordinator.foregroundApp.displayName,
-                subtitle: "Bundle ID: \(coordinator.foregroundApp.bundleIdentifier ?? "unknown") • PID: \(coordinator.foregroundApp.processIdentifier)"
-            )
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                InfoCard(
+                    title: "Current Frontmost Application",
+                    value: coordinator.foregroundApp.displayName,
+                    subtitle: "Bundle ID: \(coordinator.foregroundApp.bundleIdentifier ?? "unknown") • PID: \(coordinator.foregroundApp.processIdentifier)"
+                )
+
+                InfoCard(
+                    title: "Last Target App (Outside ApexDrive)",
+                    value: coordinator.lastExternalApp?.displayName ?? "None observed yet",
+                    subtitle: coordinator.lastExternalApp?.bundleIdentifier ?? "Switch once to TextEdit, Safari, or a game"
+                )
+            }
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Profile Resolution")
@@ -355,7 +389,7 @@ struct GameDetectionView: View {
 
                 Text("Manual Profile Override (For Browser Games / Test Targets)")
                     .font(.subheadline.bold())
-                Text("Unknown apps stay safely unconfigured unless you explicitly pick a manual override profile here.")
+                Text("Unknown apps and web browsers stay safely unconfigured unless you explicitly pick a manual override profile here (Spec §5.3 & §7.4).")
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -373,63 +407,503 @@ struct GameDetectionView: View {
             .padding()
             .background(Color.white.opacity(0.04))
             .cornerRadius(12)
+
+            // Spec §7.4 Local Browser & TextEdit Verification Helpers
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Local Verification & Browser Focus Test Targets (Spec §7.4)")
+                    .font(.headline)
+                Text("Launch the offline HTML5 Browser Focus & Track Test Page in Safari/Chrome/Brave/Edge, then select 'Browser Racing — Arrow Keys' or 'WASD' above to verify real keyboard focus without script injection.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                HStack(spacing: 12) {
+                    Button("Open Browser Input Test Track (.html)") {
+                        openLocalBrowserTestPage()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Launch TextEdit Test Target") {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
+                            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding()
+            .background(Color.white.opacity(0.04))
+            .cornerRadius(12)
+        }
+    }
+
+    private func openLocalBrowserTestPage() {
+        let candidates = [
+            "/Users/yudha/Documents/ApexDrive/docs/testing/browser_input_test_page.html",
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("docs/testing/browser_input_test_page.html").path
+        ]
+        for path in candidates where FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            return
         }
     }
 }
 
-// MARK: - 4. Profiles View
+// MARK: - 4. Profiles View & Editor (Milestone 6)
 struct ProfilesView: View {
     @ObservedObject var coordinator: CompanionCoordinator
-    @State private var selectedProfileId: String?
-    @State private var jsonStatusMessage: String = ""
+    @State private var filterStatus: CompatibilityStatus? = nil
+    @State private var editingProfile: GameProfile? = nil
+    @State private var statusMessage: String = ""
+    @State private var statusIsError: Bool = false
+
+    private var filteredProfiles: [GameProfile] {
+        guard let filterStatus else { return coordinator.profiles }
+        return coordinator.profiles.filter { $0.evidence.status == filterStatus }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Game Profiles & Compatibility Catalogue")
-                    .font(.largeTitle.bold())
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Game Profiles & Compatibility Catalogue")
+                        .font(.largeTitle.bold())
+                    Text("Keyboard & Mouse Digital Fallback Active • Virtual Gamepad (M5) Blocked Pending Apple Entitlements")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
-                Button("Copy JSON Export") {
+            }
+
+            // Action Toolbar
+            HStack(spacing: 10) {
+                Button("+ New Profile") {
+                    editingProfile = GameProfile(
+                        profileId: "custom-\(UUID().uuidString.prefix(8).lowercased())",
+                        displayName: "New Custom Game Profile",
+                        match: ProfileMatchCriteria(bundleIdentifier: coordinator.lastExternalApp?.bundleIdentifier),
+                        inputMode: .keyboardMouse,
+                        keyboardMapping: KeyboardMappingConfig(),
+                        evidence: ProfileEvidence(
+                            status: .untested,
+                            notes: "Created in Profile Editor. Mark Input Verified or Game Verified only after live testing.",
+                            source: "Manual Profile"
+                        )
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Export JSON File...") {
+                    exportToFile()
+                }
+                .buttonStyle(.bordered)
+
+                Button("Import JSON File...") {
+                    importFromFile()
+                }
+                .buttonStyle(.bordered)
+
+                Button("Copy JSON") {
                     let json = coordinator.exportProfilesJSON()
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(json, forType: .string)
-                    jsonStatusMessage = "Copied \(coordinator.profiles.count) profiles JSON to clipboard."
+                    statusIsError = false
+                    statusMessage = "Copied \(coordinator.profiles.count) profile(s) JSON to clipboard."
+                }
+                .buttonStyle(.bordered)
+
+                Button("Import Clipboard") {
+                    if let str = NSPasteboard.general.string(forType: .string) {
+                        let msg = coordinator.importProfilesJSON(str)
+                        statusIsError = msg.contains("rejected") || msg.contains("Invalid")
+                        statusMessage = msg
+                    } else {
+                        statusIsError = true
+                        statusMessage = "Clipboard does not contain profile JSON text."
+                    }
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button("Reset Defaults") {
+                    coordinator.resetProfilesToDefaults()
+                    statusIsError = false
+                    statusMessage = "Reset compatibility catalogue to built-in templates."
+                }
+                .buttonStyle(.bordered)
+            }
+
+            // Compatibility Filter Strip
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    FilterChip(title: "All (\(coordinator.profiles.count))", isSelected: filterStatus == nil) {
+                        filterStatus = nil
+                    }
+                    ForEach(CompatibilityStatus.allCases, id: \.self) { st in
+                        let count = coordinator.profiles.filter { $0.evidence.status == st }.count
+                        FilterChip(title: "\(st.badgeTitle) (\(count))", isSelected: filterStatus == st) {
+                            filterStatus = st
+                        }
+                    }
                 }
             }
 
-            if !jsonStatusMessage.isEmpty {
-                Text(jsonStatusMessage)
-                    .font(.caption)
-                    .foregroundColor(.green)
+            if !statusMessage.isEmpty {
+                Text(statusMessage)
+                    .font(.caption.monospaced())
+                    .foregroundColor(statusIsError ? .red : .green)
+                    .padding(8)
+                    .background((statusIsError ? Color.red : Color.green).opacity(0.12))
+                    .cornerRadius(6)
             }
 
-            ForEach(coordinator.profiles) { profile in
-                VStack(alignment: .leading, spacing: 6) {
+            ForEach(filteredProfiles) { profile in
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(profile.displayName)
                             .font(.headline)
+                        if coordinator.manualProfileOverrideId == profile.profileId {
+                            Text("MANUAL OVERRIDE ACTIVE")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.cyan.opacity(0.2))
+                                .foregroundColor(.cyan)
+                                .cornerRadius(4)
+                        }
                         Spacer()
                         Text(profile.evidence.status.badgeTitle.uppercased())
                             .font(.caption2.bold())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Color.orange.opacity(0.2))
-                            .foregroundColor(.orange)
+                            .background(badgeColor(for: profile.evidence.status).opacity(0.22))
+                            .foregroundColor(badgeColor(for: profile.evidence.status))
                             .cornerRadius(4)
                     }
-                    Text("Bundle Match: \(profile.match.bundleIdentifier ?? "Manual / Any") • Mode: \(profile.inputMode.rawValue)")
+
+                    Text("Bundle Match: \(profile.match.bundleIdentifier ?? "Manual / Unassigned") • Browser Hint: \(profile.match.browser ?? "None") • Mode: \(profile.inputMode.rawValue)")
                         .font(.caption.monospaced())
                         .foregroundColor(.secondary)
-                    Text("Keys: Steer=\(profile.keyboardMapping.steerLeftKey)/\(profile.keyboardMapping.steerRightKey) • Gas=\(profile.keyboardMapping.acceleratorKey) • Brake=\(profile.keyboardMapping.brakeKey) • E-Brake=\(profile.keyboardMapping.handbrakeKey) • Turns=\(profile.keyboardMapping.turnLeftKey)/\(profile.keyboardMapping.turnRightKey)")
+
+                    Text("Drive Keys: Steer=\(profile.keyboardMapping.steerLeftKey)/\(profile.keyboardMapping.steerRightKey) • Gas=\(profile.keyboardMapping.acceleratorKey) • Brake=\(profile.keyboardMapping.brakeKey) • E-Brake=\(profile.keyboardMapping.handbrakeKey) • Turns=\(profile.keyboardMapping.turnLeftKey)/\(profile.keyboardMapping.turnRightKey) • Paddles=\(profile.keyboardMapping.paddleMinusKey)/\(profile.keyboardMapping.paddlePlusKey) • D-Pad=\(profile.keyboardMapping.dPadUpKey)/\(profile.keyboardMapping.dPadDownKey)/\(profile.keyboardMapping.dPadLeftKey)/\(profile.keyboardMapping.dPadRightKey)")
                         .font(.caption.monospaced())
+
+                    if let ver = profile.evidence.gameVersion, let src = profile.evidence.source {
+                        Text("Target Metadata: v\(ver) (\(src))" + (profile.evidence.lastTestedDate.map { " • Tested: \($0)" } ?? ""))
+                            .font(.caption2.monospaced())
+                            .foregroundColor(.secondary)
+                    }
+
                     Text(profile.evidence.notes)
                         .font(.caption)
                         .foregroundColor(.secondary)
+
+                    if let limit = profile.evidence.knownLimitations, !limit.isEmpty {
+                        Text("Limitation: \(limit)")
+                            .font(.caption2)
+                            .foregroundColor(.orange)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Edit") {
+                            editingProfile = profile
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("Duplicate") {
+                            if let copy = coordinator.duplicateProfile(profile.profileId) {
+                                statusIsError = false
+                                statusMessage = "Created duplicate '\(copy.displayName)'."
+                            }
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button(coordinator.manualProfileOverrideId == profile.profileId ? "Clear Manual Override" : "Use Manual Override") {
+                            coordinator.manualProfileOverrideId =
+                                (coordinator.manualProfileOverrideId == profile.profileId) ? nil : profile.profileId
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Button("Delete") {
+                            coordinator.deleteProfile(profile.profileId)
+                            statusIsError = false
+                            statusMessage = "Deleted '\(profile.displayName)'."
+                        }
+                        .buttonStyle(.bordered)
+                        .foregroundColor(.red)
+                    }
+                    .controlSize(.small)
                 }
                 .padding()
                 .background(Color.white.opacity(0.04))
                 .cornerRadius(10)
             }
+        }
+        .sheet(item: $editingProfile) { profile in
+            ProfileEditorSheet(
+                initialProfile: profile,
+                lastExternalApp: coordinator.lastExternalApp
+            ) { updated in
+                let result = coordinator.saveProfile(updated)
+                switch result {
+                case .success:
+                    statusIsError = false
+                    statusMessage = "Saved profile '\(updated.displayName)'."
+                    return nil
+                case .failure(let err):
+                    return err.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func badgeColor(for status: CompatibilityStatus) -> Color {
+        switch status {
+        case .gameVerified: return .green
+        case .inputVerified: return .cyan
+        case .limited: return .yellow
+        case .untested: return .orange
+        case .unsupported: return .red
+        }
+    }
+
+    private func exportToFile() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "apexdrive-profiles.json"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let data = try coordinator.exportProfilesJSONData()
+                try data.write(to: url, options: .atomic)
+                statusIsError = false
+                statusMessage = "Exported \(coordinator.profiles.count) profile(s) to \(url.lastPathComponent)."
+            } catch {
+                statusIsError = true
+                statusMessage = "Export failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func importFromFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let data = try Data(contentsOf: url)
+                guard let str = String(data: data, encoding: .utf8) else {
+                    statusIsError = true
+                    statusMessage = "File is not valid UTF-8 JSON."
+                    return
+                }
+                let msg = coordinator.importProfilesJSON(str)
+                statusIsError = msg.contains("rejected") || msg.contains("Invalid")
+                statusMessage = msg
+            } catch {
+                statusIsError = true
+                statusMessage = "Read failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+struct FilterChip: View {
+    let title: String
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    init(title: String, isSelected: Bool, onTap: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.onTap = onTap
+    }
+
+    var body: some View {
+        Button(title, action: onTap)
+            .buttonStyle(.plain)
+            .font(.caption.bold())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(isSelected ? Color.accentColor.opacity(0.28) : Color.white.opacity(0.06))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1))
+            .cornerRadius(6)
+    }
+}
+
+struct ProfileEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: GameProfile
+    @State private var validationError: String? = nil
+
+    let lastExternalApp: ForegroundAppInfo?
+    let onSave: (GameProfile) -> String?
+
+    init(
+        initialProfile: GameProfile,
+        lastExternalApp: ForegroundAppInfo?,
+        onSave: @escaping (GameProfile) -> String?
+    ) {
+        _draft = State(initialValue: initialProfile)
+        self.lastExternalApp = lastExternalApp
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Edit Game Profile (Schema v\(draft.schemaVersion))")
+                    .font(.title2.bold())
+                Spacer()
+                Button("Cancel") { dismiss() }
+            }
+
+            if let validationError {
+                Text(validationError)
+                    .font(.caption.monospaced())
+                    .foregroundColor(.red)
+                    .padding(8)
+                    .background(Color.red.opacity(0.14))
+                    .cornerRadius(6)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    GroupBox("Identity & Bundle Matching") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Display Name", text: $draft.displayName)
+                            HStack {
+                                TextField("Bundle ID (e.g. com.apple.TextEdit or blank for manual)", text: Binding(
+                                    get: { draft.match.bundleIdentifier ?? "" },
+                                    set: { draft.match.bundleIdentifier = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+                                ))
+                                if let app = lastExternalApp, let bid = app.bundleIdentifier {
+                                    Button("Use Last App (\(app.displayName))") {
+                                        draft.match.bundleIdentifier = bid
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                            TextField("Browser Name (optional)", text: Binding(
+                                get: { draft.match.browser ?? "" },
+                                set: { draft.match.browser = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+                            ))
+                            Picker("Input Adapter", selection: $draft.inputMode) {
+                                Text("Keyboard & Mouse (Digital Active)").tag(ProfileInputMode.keyboardMouse)
+                                Text("Virtual Gamepad (M5 BLOCKED)").tag(ProfileInputMode.virtualGamepad)
+                            }
+                            if draft.inputMode == .virtualGamepad {
+                                Text("Warning: Virtual Gamepad is BLOCKED in M5 (missing restricted Apple entitlement). Selecting this mode fails closed until DriverKit/CoreHID approval.")
+                                    .font(.caption2)
+                                    .foregroundColor(.orange)
+                            }
+                        }
+                        .padding(6)
+                    }
+
+                    GroupBox("Key Mappings (Supported: A-Z, 0-9, Left/Right/Up/Down, Space, Shift, [, ])") {
+                        VStack(spacing: 8) {
+                            HStack {
+                                LabeledKeyField("Steer Left", text: $draft.keyboardMapping.steerLeftKey)
+                                LabeledKeyField("Steer Right", text: $draft.keyboardMapping.steerRightKey)
+                                LabeledKeyField("Accelerator", text: $draft.keyboardMapping.acceleratorKey)
+                                LabeledKeyField("Brake", text: $draft.keyboardMapping.brakeKey)
+                            }
+                            HStack {
+                                LabeledKeyField("E-Brake", text: $draft.keyboardMapping.handbrakeKey)
+                                LabeledKeyField("Turn Left", text: $draft.keyboardMapping.turnLeftKey)
+                                LabeledKeyField("Turn Right", text: $draft.keyboardMapping.turnRightKey)
+                                LabeledKeyField("Horn", text: $draft.keyboardMapping.hornKey)
+                            }
+                            HStack {
+                                LabeledKeyField("Lights", text: $draft.keyboardMapping.headlightsKey)
+                                LabeledKeyField("Camera", text: $draft.keyboardMapping.cameraKey)
+                                LabeledKeyField("Paddle -", text: $draft.keyboardMapping.paddleMinusKey)
+                                LabeledKeyField("Paddle +", text: $draft.keyboardMapping.paddlePlusKey)
+                            }
+                            HStack {
+                                LabeledKeyField("D-Pad Up", text: $draft.keyboardMapping.dPadUpKey)
+                                LabeledKeyField("D-Pad Down", text: $draft.keyboardMapping.dPadDownKey)
+                                LabeledKeyField("D-Pad Left", text: $draft.keyboardMapping.dPadLeftKey)
+                                LabeledKeyField("D-Pad Right", text: $draft.keyboardMapping.dPadRightKey)
+                            }
+                            HStack {
+                                Text(String(format: "Steer Threshold: %.2f", draft.keyboardMapping.steerThreshold))
+                                    .font(.caption.monospaced())
+                                Slider(value: $draft.keyboardMapping.steerThreshold, in: 0.05...0.75)
+                                Text(String(format: "Pedal Threshold: %.2f", draft.keyboardMapping.pedalThreshold))
+                                    .font(.caption.monospaced())
+                                Slider(value: $draft.keyboardMapping.pedalThreshold, in: 0.05...0.75)
+                            }
+                            Toggle("Invert Steering in this Profile", isOn: $draft.steering.invertSteering)
+                        }
+                        .padding(6)
+                    }
+
+                    GroupBox("Compatibility Evidence & Test Matrix (Spec §7.2–§7.3)") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Picker("Verification Status", selection: $draft.evidence.status) {
+                                ForEach(CompatibilityStatus.allCases, id: \.self) { st in
+                                    Text(st.badgeTitle).tag(st)
+                                }
+                            }
+                            HStack {
+                                TextField("Game Source (e.g. Browser / Mac App Store)", text: Binding(
+                                    get: { draft.evidence.source ?? "" },
+                                    set: { draft.evidence.source = $0.isEmpty ? nil : $0 }
+                                ))
+                                TextField("Game Version", text: Binding(
+                                    get: { draft.evidence.gameVersion ?? "" },
+                                    set: { draft.evidence.gameVersion = $0.isEmpty ? nil : $0 }
+                                ))
+                            }
+                            TextField("Known Limitations (Disclose binary keys if Keyboard fallback)", text: Binding(
+                                get: { draft.evidence.knownLimitations ?? "" },
+                                set: { draft.evidence.knownLimitations = $0.isEmpty ? nil : $0 }
+                            ))
+                            TextField("Evidence & Test Notes", text: $draft.evidence.notes)
+                        }
+                        .padding(6)
+                    }
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Save Profile") {
+                    if let err = onSave(draft) {
+                        validationError = err
+                    } else {
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 680, height: 610)
+    }
+}
+
+struct LabeledKeyField: View {
+    let label: String
+    @Binding var text: String
+
+    init(_ label: String, text: Binding<String>) {
+        self.label = label
+        self._text = text
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption2).foregroundColor(.secondary)
+            TextField(label, text: $text)
+                .textFieldStyle(.roundedBorder)
         }
     }
 }

@@ -84,3 +84,19 @@ Spec Sections 5.5 and 9 (M5) require an empirical feasibility spike before writi
 1. **Honest M5 Gate Closure (`BLOCKED`)**: Keep [`VirtualGamepadAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/VirtualGamepad/VirtualGamepadAdapter.swift) strictly fail-closed (`availability` returns `.blocked(...)`, `apply` is a no-op) until a paid Apple Developer certificate + restricted virtual-HID entitlement approval enables a real OS-recognized controller in `GCController.controllers()`.
 2. **Empirical Runtime Probe & Controller Scanner**: Implement [`SystemVirtualGamepadProbe`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/VirtualGamepad/VirtualGamepadProbe.swift) (using `Security.SecTask`, `CoreHID`, `IOKit`, `GameController`, and read-only IORegistry `IOHIDDevice` metadata — avoiding `IOHIDManagerOpen` Input Monitoring prompts) and expose live probe diagnostics in [`SettingsPermissionsView`](file:///Users/yudha/Documents/ApexDrive/macos/App/ApexDriveApp.swift).
 3. **Continue M6 on Verified Adapter Path**: Continue game-profile work using [`KeyboardMouseAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/KeyboardMouse/KeyboardMouseAdapter.swift) while preserving exact analog vs. digital disclosures in profiles and UI.
+
+---
+
+## ADR-005: Milestone 6 — Game Profile Schema v1, Corrupt-Store Fail-Closed Guard, and Safe Browser Matching
+
+### Status
+Accepted
+
+### Context
+Spec §7.1–§7.4 and §11 require persistent game profiles with schema versioning, import/export, strict compatibility evidence tracking, browser game profiles without website script injection, and fail-closed safety if `profiles.json` is corrupt or schema-mismatched.
+
+### Decisions
+1. **Backwards-Compatible Schema v1 Validation (`shared/protocol-schema/game-profile.schema.json`)**: Extended [`GameProfile`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Profiles/GameProfile.swift) with D-Pad, shift paddle mappings, and structured Spec §7.3 test-matrix evidence metadata while preserving backward-compatible `Codable` decoding defaults for M4 v1 files. Enforced strict key-name, threshold range, and `schemaVersion == 1` validation inside [`ProfileStore`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Profiles/ProfileStore.swift).
+2. **Fail-Closed Corrupt Store Protection**: If on-disk `profiles.json` fails JSON decoding or schema validation, [`ProfileStore`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Profiles/ProfileStore.swift) enters `storeFailureReason != nil` and [`InputRouter`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Input/InputRouter.swift) immediately neutralizes outputs (`.profileCorruptOrIncompatible`) until the user explicitly recovers via `resetToBuiltInProfiles()`.
+3. **Browser Safe-by-Default Policy & Local Test Screen**: Safari, Chrome, Brave, and Edge never auto-trigger blind keyboard strokes by bundle ID; browser profiles are activated explicitly via Manual Override and verified against [`docs/testing/browser_input_test_page.html`](file:///Users/yudha/Documents/ApexDrive/docs/testing/browser_input_test_page.html) without script injection into third-party websites.
+4. **Physical Steering Lock & Visual Synchronization Curve**: Updated mobile [`SteeringEngine`](file:///Users/yudha/Documents/ApexDrive/android/core/steering/SteeringEngine.kt) with continuous phase unwrapping across `±180°`, `±45°` comfortable physical tilt clamp, `±2°` level deadzone, and `±135°` synchronized visual wheel lock.

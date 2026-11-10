@@ -147,6 +147,24 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
             if packet.hornActive, let k = KeyCodeCatalog.keyCode(for: mapping.hornKey) {
                 desiredKeys.insert(k)
             }
+            if packet.isPaddleMinusActive, let k = KeyCodeCatalog.keyCode(for: mapping.paddleMinusKey) {
+                desiredKeys.insert(k)
+            }
+            if packet.isPaddlePlusActive, let k = KeyCodeCatalog.keyCode(for: mapping.paddlePlusKey) {
+                desiredKeys.insert(k)
+            }
+            switch packet.dPad {
+            case 1:
+                if let k = KeyCodeCatalog.keyCode(for: mapping.dPadUpKey) { desiredKeys.insert(k) }
+            case 2:
+                if let k = KeyCodeCatalog.keyCode(for: mapping.dPadDownKey) { desiredKeys.insert(k) }
+            case 3:
+                if let k = KeyCodeCatalog.keyCode(for: mapping.dPadLeftKey) { desiredKeys.insert(k) }
+            case 4:
+                if let k = KeyCodeCatalog.keyCode(for: mapping.dPadRightKey) { desiredKeys.insert(k) }
+            default:
+                break
+            }
 
             // Diff keys: release unneeded keys before pressing new ones
             let keysToRelease = heldKeyCodes.subtracting(desiredKeys)

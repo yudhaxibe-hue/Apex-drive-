@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ApexDrive — Browser Focus & Keyboard Test Screen (Spec §7.4)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111318;
+      --card: #191c24;
+      --border: #2a2f3c;
+      --accent: #00e5ff;
+      --green: #00e676;
+      --amber: #ffb300;
+      --red: #ff5252;
+    }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      background: var(--bg);
+      color: #e6ecf5;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: #8c96a8; font-size: 13px; margin-bottom: 18px; }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .pill {
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: ui-monospace, monospace;
+    }
+    .focused { background: rgba(0, 230, 118, 0.18); color: var(--green); border: 1px solid rgba(0, 230, 118, 0.45); }
+    .unfocused { background: rgba(255, 179, 0, 0.18); color: var(--amber); border: 1px solid rgba(255, 179, 0, 0.45); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    canvas {
+      width: 100%;
+      height: 360px;
+      background: #0d0f13;
+      border: 2px solid #2e3442;
+      border-radius: 10px;
+      display: block;
+      outline: none;
+    }
+    canvas:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.15);
+    }
+    .keys {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .keybox {
+      padding: 10px 8px;
+      border-radius: 8px;
+      background: #12141a;
+      border: 1px solid #282d39;
+      text-align: center;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      transition: all 0.08s ease;
+    }
+    .keybox.active {
+      background: rgba(0, 229, 255, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 700;
+    }
+    pre {
+      margin: 10px 0 0;
+      background: #0d0f13;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 11px;
+      height: 175px;
+      overflow-y: auto;
+    }
+    .disclosure {
+      margin-top: 14px;
+      font-size: 12px;
+      color: #a6b0c0;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <h1>ApexDrive Browser Input &amp; Focus Test Screen</h1>
+  <div class="sub">
+    Spec §7.4 local test target — tests Keyboard &amp; Mouse fallback (WASD or Arrow keys + Spacebar) with zero external script injection.
+  </div>
+
+  <div class="banner">
+    <div>
+      <strong>Instructions:</strong> Select <em>Browser Racing — Arrow Keys</em> or <em>WASD</em> in ApexDrive's Manual Profile Override, then click the track canvas below.
+    </div>
+    <span id="focusBadge" class="pill unfocused">CLICK TRACK TO FOCUS</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <canvas id="track" tabindex="0" width="760" height="360"></canvas>
+      <div class="disclosure">
+        <strong>Digital Keyboard Limitation Disclosure:</strong> Browser games receiving OS key events treat steering and pedals as digital pressed/released states. Full analog 10%/50%/100% throttle requires a verified Virtual Gamepad (M5 Gate currently BLOCKED).
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Active Key Detection (Live OS KeyDown / KeyUp)</strong>
+      <div class="keys">
+        <div class="keybox" id="k-left">LEFT (A / ◀)</div>
+        <div class="keybox" id="k-gas">GAS (W / ▲)</div>
+        <div class="keybox" id="k-right">RIGHT (D / ▶)</div>
+        <div class="keybox" id="k-brake">BRAKE (S / ▼)</div>
+        <div class="keybox" id="k-space">E-BRAKE (Space)</div>
+        <div class="keybox" id="k-aux">AUX ([ ] C L H Q E)</div>
+      </div>
+      <pre id="eventLog">[Ready] Waiting for canvas keyboard focus and OS keystrokes...</pre>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('track');
+    const ctx = canvas.getContext('2d');
+    const focusBadge = document.getElementById('focusBadge');
+    const logEl = document.getElementById('eventLog');
+
+    const pressed = new Set();
+    const car = { x: canvas.width / 2, y: canvas.height / 2, angle: -Math.PI / 2, speed: 0 };
+    let lastAuxKey = null;
+
+    function addLog(line) {
+      const time = new Date().toLocaleTimeString();
+      const lines = logEl.textContent.split('\n').slice(-18);
+      lines.push(`[${time}] ${line}`);
+      logEl.textContent = lines.join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    canvas.addEventListener('focus', () => {
+      focusBadge.textContent = 'CANVAS FOCUSED — RECEIVING KEYS';
+      focusBadge.className = 'pill focused';
+      addLog('Canvas focused.');
+    });
+
+    canvas.addEventListener('blur', () => {
+      pressed.clear();
+      updateIndicators();
+      focusBadge.textContent = 'UNFOCUSED — CLICK TRACK TO FOCUS';
+      focusBadge.className = 'pill unfocused';
+      addLog('Focus lost — cleared active keys.');
+    });
+
+    const preventKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+
+    canvas.addEventListener('keydown', (e) => {
+      if (preventKeys.has(e.code)) e.preventDefault();
+      if (!pressed.has(e.code)) {
+        addLog(`KeyDown: ${e.code} ("${e.key}")`);
+      }
+      pressed.add(e.code);
+      if (['BracketLeft', 'BracketRight', 'KeyC', 'KeyL', 'KeyH', 'KeyQ', 'KeyE'].includes(e.code)) {
+        lastAuxKey = e.code;
+      }
+      updateIndicators();
+    });
+
+    canvas.addEventListener('keyup', (e) => {
+      pressed.delete(e.code);
+      if (e.code === lastAuxKey) lastAuxKey = null;
+      addLog(`KeyUp: ${e.code}`);
+      updateIndicators();
+    });
+
+    function hasAny(codes) {
+      return codes.some(c => pressed.has(c));
+    }
+
+    function updateIndicators() {
+      document.getElementById('k-left').classList.toggle('active', hasAny(['KeyA', 'ArrowLeft']));
+      document.getElementById('k-right').classList.toggle('active', hasAny(['KeyD', 'ArrowRight']));
+      document.getElementById('k-gas').classList.toggle('active', hasAny(['KeyW', 'ArrowUp']));
+      document.getElementById('k-brake').classList.toggle('active', hasAny(['KeyS', 'ArrowDown']));
+      document.getElementById('k-space').classList.toggle('active', pressed.has('Space'));
+      document.getElementById('k-aux').classList.toggle('active', lastAuxKey !== null);
+    }
+
+    function step() {
+      const steerLeft = hasAny(['KeyA', 'ArrowLeft']);
+      const steerRight = hasAny(['KeyD', 'ArrowRight']);
+      const gas = hasAny(['KeyW', 'ArrowUp']);
+      const brake = hasAny(['KeyS', 'ArrowDown']);
+      const ebrake = pressed.has('Space');
+
+      if (gas) car.speed = Math.min(car.speed + 0.22, 5.2);
+      else if (brake) car.speed = Math.max(car.speed - 0.28, -2.5);
+      else car.speed *= 0.96;
+
+      if (ebrake) car.speed *= 0.85;
+
+      const turnFactor = Math.abs(car.speed) > 0.15 ? 0.055 * Math.sign(car.speed || 1) : 0.03;
+      if (steerLeft) car.angle -= turnFactor;
+      if (steerRight) car.angle += turnFactor;
+
+      car.x = (car.x + Math.cos(car.angle) * car.speed + canvas.width) % canvas.width;
+      car.y = (car.y + Math.sin(car.angle) * car.speed + canvas.height) % canvas.height;
+
+      // Render grid + oval track + car sprite
+      ctx.fillStyle = '#0d0f13';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = '#1b1f29';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < canvas.width; gx += 32) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+      }
+      for (let gy = 0; gy < canvas.height; gy += 32) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#2c3342';
+      ctx.lineWidth = 42;
+      ctx.beginPath();
+      ctx.roundRect(90, 65, canvas.width - 180, canvas.height - 130, 95);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.angle);
+      ctx.fillStyle = ebrake ? '#ff5252' : '#00e5ff';
+      ctx.fillRect(-16, -9, 32, 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(8, -7, 5, 14);
+      ctx.restore();
+
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  </script>
+</body>
+</html>

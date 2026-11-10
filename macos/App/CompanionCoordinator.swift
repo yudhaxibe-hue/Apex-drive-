@@ -51,6 +51,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     @Published public private(set) var liveSnapshot = LiveControllerSnapshot()
     @Published public private(set) var metrics = SessionMetrics()
     @Published public private(set) var foregroundApp: ForegroundAppInfo = .none
+    @Published public private(set) var lastExternalApp: ForegroundAppInfo?
     @Published public private(set) var activeProfile: GameProfile?
     @Published public private(set) var routingStatus: RoutingStatus = .idle
     @Published public private(set) var adapterAvailability: AdapterAvailability = .ready
@@ -59,6 +60,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     @Published public private(set) var isAccessibilityGranted: Bool = false
     @Published public private(set) var isEmergencyDisabled: Bool = false
     @Published public private(set) var profiles: [GameProfile] = []
+    @Published public private(set) var profileStoreError: String?
     @Published public private(set) var logs: [DiagnosticLogEntry] = []
     @Published public private(set) var localIpAddresses: [String] = []
     @Published public private(set) var heldKeySummary: String = "Idle"
@@ -101,7 +103,11 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         self.sessionManager.delegate = self
 
         self.foregroundApp = foregroundDetector.currentApp
+        if let bid = foregroundDetector.currentApp.bundleIdentifier, bid != Bundle.main.bundleIdentifier {
+            self.lastExternalApp = foregroundDetector.currentApp
+        }
         self.profiles = profileStore.profiles
+        self.profileStoreError = profileStore.storeFailureReason
         self.localIpAddresses = Self.discoverLocalIPv4Addresses()
 
         foregroundDetector.onForegroundAppChanged = { [weak self] app in
@@ -198,11 +204,53 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         refreshRoutingPreview()
     }
 
-    public func saveProfile(_ profile: GameProfile) {
-        profileStore.upsert(profile)
+    @discardableResult
+    public func saveProfile(_ profile: GameProfile) -> Result<Void, Error> {
+        do {
+            try profileStore.upsert(profile)
+            profiles = profileStore.profiles
+            profileStoreError = profileStore.storeFailureReason
+            refreshRoutingPreview()
+            diagnostics.record(category: "Profiles", message: "Saved profile '\(profile.displayName)'")
+            logs = diagnostics.snapshot()
+            return .success(())
+        } catch {
+            diagnostics.record(category: "Error", message: "Profile validation rejected: \(error.localizedDescription)")
+            logs = diagnostics.snapshot()
+            return .failure(error)
+        }
+    }
+
+    public func duplicateProfile(_ profileId: String) -> GameProfile? {
+        guard let copy = try? profileStore.duplicateProfile(profileId: profileId) else {
+            return nil
+        }
+        profiles = profileStore.profiles
+        profileStoreError = profileStore.storeFailureReason
+        refreshRoutingPreview()
+        diagnostics.record(category: "Profiles", message: "Duplicated profile -> '\(copy.displayName)'")
+        logs = diagnostics.snapshot()
+        return copy
+    }
+
+    public func deleteProfile(_ profileId: String) {
+        if manualProfileOverrideId == profileId {
+            manualProfileOverrideId = nil
+        }
+        profileStore.delete(profileId: profileId)
         profiles = profileStore.profiles
         refreshRoutingPreview()
-        diagnostics.record(category: "Profiles", message: "Saved profile '\(profile.displayName)'")
+        diagnostics.record(category: "Profiles", message: "Deleted profile ID '\(profileId)'")
+        logs = diagnostics.snapshot()
+    }
+
+    public func resetProfilesToDefaults() {
+        manualProfileOverrideId = nil
+        profileStore.resetToBuiltInProfiles()
+        profiles = profileStore.profiles
+        profileStoreError = profileStore.storeFailureReason
+        refreshRoutingPreview()
+        diagnostics.record(category: "Profiles", message: "Recovered & reset profiles to built-in defaults")
         logs = diagnostics.snapshot()
     }
 
@@ -214,22 +262,30 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         return str
     }
 
+    public func exportProfilesJSONData() throws -> Data {
+        try profileStore.exportJSON()
+    }
+
     public func importProfilesJSON(_ jsonString: String) -> String {
         guard let data = jsonString.data(using: .utf8) else { return "Invalid UTF-8" }
         do {
             let count = try profileStore.importJSON(data)
             profiles = profileStore.profiles
+            profileStoreError = profileStore.storeFailureReason
             refreshRoutingPreview()
             diagnostics.record(category: "Profiles", message: "Imported \(count) profile(s)")
             logs = diagnostics.snapshot()
             return "Imported \(count) profile(s)"
         } catch {
-            return "Import failed: \(error.localizedDescription)"
+            return "Import rejected (fail-closed): \(error.localizedDescription)"
         }
     }
 
     private func handleForegroundAppChanged(_ app: ForegroundAppInfo) {
         foregroundApp = app
+        if let bid = app.bundleIdentifier, bid != Bundle.main.bundleIdentifier {
+            lastExternalApp = app
+        }
         activeProfile = router.resolvedProfile(for: app)
         if activeProfile == nil {
             router.releaseAll(reason: "Switched to unconfigured app \(app.displayName)")
@@ -243,6 +299,8 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         activeProfile = router.resolvedProfile(for: foregroundApp)
         if isEmergencyDisabled {
             routingStatus = .emergencyDisabled
+        } else if let storeErr = profileStoreError {
+            routingStatus = .profileCorruptOrIncompatible(reason: storeErr)
         } else if foregroundApp.bundleIdentifier == Bundle.main.bundleIdentifier {
             routingStatus = .pausedSelfFocused
         } else if let profile = activeProfile {
