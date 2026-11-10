@@ -7,15 +7,19 @@ import kotlin.math.pow
 import kotlin.math.sign
 
 data class ProcessedSteering(
-    val normalizedSteering: Float,    // Smoothed & clamped [-1.0f, +1.0f]
+    val normalizedSteering: Float,    // Smoothed & strictly clamped [-1.0f, +1.0f]
     val rawSteering: Float,           // Instantaneous curve output [-1.0f, +1.0f] before temporal smoothing
-    val rawAngleDegrees: Float,       // Measured twist angle in degrees
+    val rawAngleDegrees: Float,       // Physical tilt angle clamped to [-maxAngleDegrees, +maxAngleDegrees]
+    val visualWheelDegrees: Float,    // Smoothly mapped & locked visual wheel angle in [-visualMaxWheelDegrees, +visualMaxWheelDegrees]
+    val unwrappedPhysicalDegrees: Float = rawAngleDegrees, // Continuous sensor twist before max-angle clamp
     val isDeadZoneActive: Boolean,
     val isCalibrationValid: Boolean
 )
 
 /**
- * Core mathematical engine that maps physical phone rotation to progressive game steering.
+ * Core mathematical engine that maps physical phone rotation to progressive game steering
+ * with continuous phase unwrapping (preventing ±180° / 360° wraparound), comfortable physical
+ * tilt limits (±45° default), center deadzone (±2° default), and visual wheel lock (±135° default).
  */
 class SteeringEngine(
     var settings: SteeringSettings = SteeringSettings()
@@ -35,26 +39,35 @@ class SteeringEngine(
     private var smoothedSteering: Float = 0.0f
     private var lastTimestampMs: Long = 0L
 
+    // Continuous phase tracking prevents sudden -180° <-> +180° flips if phone rotates past ±180°
+    private var hasPreviousWrappedSample: Boolean = false
+    private var previousWrappedDeg: Float = 0.0f
+    private var continuousAngleDeg: Float = 0.0f
+
     val isCalibrated: Boolean
         get() = calibrationManager.isCalibrated
 
     fun calibrate(currentOrientation: Quaternion) {
         calibrationManager.calibrate(currentOrientation)
-        smoothedSteering = 0.0f
-        lastTimestampMs = 0L
+        resetFilterState()
     }
 
     fun resetCalibration() {
         calibrationManager.reset()
+        resetFilterState()
+    }
+
+    private fun resetFilterState() {
         smoothedSteering = 0.0f
         lastTimestampMs = 0L
+        hasPreviousWrappedSample = false
+        previousWrappedDeg = 0.0f
+        continuousAngleDeg = 0.0f
     }
 
     /**
-     * Processes live sensor quaternion into normalized steering output [-1.0, 1.0].
-     * @param currentOrientation Live sensor orientation quaternion.
-     * @param timestampMs Monotonic sample timestamp in milliseconds.
-     * @param axisX, axisY, axisZ Unit vector for steering rotation (Default: Z-axis (0, 0, 1) in landscape).
+     * Processes live sensor quaternion into normalized steering output [-1.0, 1.0]
+     * and clamped visual wheel rotation [-visualMaxWheelDegrees, +visualMaxWheelDegrees].
      */
     fun processOrientation(
         currentOrientation: Quaternion,
@@ -68,6 +81,8 @@ class SteeringEngine(
                 normalizedSteering = 0.0f,
                 rawSteering = 0.0f,
                 rawAngleDegrees = 0.0f,
+                visualWheelDegrees = 0.0f,
+                unwrappedPhysicalDegrees = 0.0f,
                 isDeadZoneActive = false,
                 isCalibrationValid = false
             )
@@ -76,19 +91,36 @@ class SteeringEngine(
         // 1. Compute relative orientation: q_rel = q0^-1 * q
         val qRel = calibrationManager.getRelativeOrientation(currentOrientation)
 
-        // 2. Isolate twist rotation around steering axis via Swing-Twist decomposition
+        // 2. Isolate shortest-arc wrapped twist in [-180°, +180°] via Swing-Twist decomposition
         val twistRadians = qRel.extractTwistAngleRadians(axisX, axisY, axisZ)
-        var twistDegrees = twistRadians * (180.0f / Math.PI.toFloat())
+        val wrappedDeg = twistRadians * (180.0f / Math.PI.toFloat())
 
-        if (settings.invertDirection) {
-            twistDegrees = -twistDegrees
+        // Unwrap continuously so over-rotation past ±180° stays saturated at max lock
+        // instead of wrapping around or spinning the visual steering wheel 360°
+        if (!hasPreviousWrappedSample) {
+            continuousAngleDeg = wrappedDeg
+            previousWrappedDeg = wrappedDeg
+            hasPreviousWrappedSample = true
+        } else {
+            var delta = wrappedDeg - previousWrappedDeg
+            if (delta > 180.0f) {
+                delta -= 360.0f
+            } else if (delta < -180.0f) {
+                delta += 360.0f
+            }
+            continuousAngleDeg = (continuousAngleDeg + delta).coerceIn(-540.0f, 540.0f)
+            previousWrappedDeg = wrappedDeg
         }
 
-        val absAngle = abs(twistDegrees)
-        val maxAngle = if (settings.maxAngleDegrees > 1.0f) settings.maxAngleDegrees else 40.0f
-        val deadZoneAngle = maxAngle * settings.deadZoneFraction.coerceIn(0.0f, 0.4f)
+        val signedUnwrappedDeg = if (settings.invertDirection) -continuousAngleDeg else continuousAngleDeg
+        val maxAngle = if (settings.maxAngleDegrees > 1.0f) settings.maxAngleDegrees else 45.0f
 
-        // 3. Dead Zone & Progressive Scaling
+        // 3. Physical Tilt Limit: clamp sensor angle to comfortable range [-maxAngle, +maxAngle] (e.g. ±45°)
+        val clampedPhysicalAngle = signedUnwrappedDeg.coerceIn(-maxAngle, maxAngle)
+        val absAngle = abs(clampedPhysicalAngle)
+        val deadZoneAngle = settings.effectiveDeadZoneDegrees()
+
+        // 4. Center Deadzone & Calibration Response Curve
         val rawNormalized: Float
         val isDeadZone: Boolean
 
@@ -97,8 +129,8 @@ class SteeringEngine(
             isDeadZone = true
         } else {
             isDeadZone = false
-            // Linear fraction beyond deadband: [0.0, 1.0]
-            val linearFrac = ((absAngle - deadZoneAngle) / (maxAngle - deadZoneAngle)).coerceIn(0.0f, 1.0f)
+            val span = (maxAngle - deadZoneAngle).coerceAtLeast(1.0f)
+            val linearFrac = ((absAngle - deadZoneAngle) / span).coerceIn(0.0f, 1.0f)
 
             val curvedFrac = when (settings.responseCurve) {
                 ResponseCurveType.LINEAR -> linearFrac * settings.sensitivity
@@ -108,11 +140,10 @@ class SteeringEngine(
                 }
             }
 
-            rawNormalized = sign(twistDegrees) * curvedFrac.coerceIn(0.0f, 1.0f)
+            rawNormalized = (sign(clampedPhysicalAngle) * curvedFrac).coerceIn(-1.0f, 1.0f)
         }
 
-        // 4. Time-Aware Exponential Smoothing Filter:
-        // S_t = S_t-1 + (1 - exp(-dt / tau)) * (S_raw - S_t-1)
+        // 5. Time-Aware Exponential Smoothing Filter
         if (settings.smoothingTimeConstantSeconds <= 0.001f || lastTimestampMs == 0L || timestampMs <= lastTimestampMs) {
             smoothedSteering = rawNormalized
         } else {
@@ -123,17 +154,23 @@ class SteeringEngine(
         }
         lastTimestampMs = timestampMs
 
-        // Snap to exact zero if well within deadzone or smoothing disabled
+        // Snap cleanly to zero inside deadzone so the vehicle tracks straight without micro-jitter
         if (isDeadZone && (settings.smoothingTimeConstantSeconds <= 0.001f || abs(smoothedSteering) < 0.005f)) {
             smoothedSteering = 0.0f
         }
 
         val clampedSteering = smoothedSteering.coerceIn(-1.0f, 1.0f)
 
+        // 6. Visual Wheel Lock: smoothly map clamped game steering [-1.0, +1.0] onto [-visualMax, +visualMax] (e.g. ±135°)
+        val maxVisualLock = settings.visualMaxWheelDegrees.coerceIn(30.0f, 270.0f)
+        val visualWheelDeg = (clampedSteering * maxVisualLock).coerceIn(-maxVisualLock, maxVisualLock)
+
         return ProcessedSteering(
             normalizedSteering = clampedSteering,
             rawSteering = rawNormalized,
-            rawAngleDegrees = twistDegrees,
+            rawAngleDegrees = clampedPhysicalAngle,
+            visualWheelDegrees = visualWheelDeg,
+            unwrappedPhysicalDegrees = signedUnwrappedDeg,
             isDeadZoneActive = isDeadZone,
             isCalibrationValid = true
         )

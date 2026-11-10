@@ -46,7 +46,8 @@ fun SteeringSettingsScreen(
 
     var sensitivity by remember { mutableFloatStateOf(currentSettings.sensitivity) }
     var maxAngle by remember { mutableFloatStateOf(currentSettings.maxAngleDegrees) }
-    var deadZone by remember { mutableFloatStateOf(currentSettings.deadZoneFraction) }
+    var visualWheelLock by remember { mutableFloatStateOf(currentSettings.visualMaxWheelDegrees) }
+    var deadZoneDeg by remember { mutableFloatStateOf(currentSettings.effectiveDeadZoneDegrees()) }
     var curveType by remember { mutableStateOf(currentSettings.responseCurve) }
     var smoothingMs by remember { mutableFloatStateOf(currentSettings.smoothingTimeConstantSeconds * 1000f) }
     var invertSteering by remember { mutableStateOf(currentSettings.invertDirection) }
@@ -147,11 +148,14 @@ fun SteeringSettingsScreen(
                 SliderRow("Steering Sensitivity", "${(sensitivity * 100).toInt()}%", sensitivity, 0.5f..2.0f) {
                     sensitivity = it
                 }
-                SliderRow("Max Lock Angle", "${maxAngle.toInt()}°", maxAngle, 25f..90f) {
+                SliderRow("Physical Tilt Limit (Full Lock)", "±${maxAngle.toInt()}°", maxAngle, 25f..90f) {
                     maxAngle = it
                 }
-                SliderRow("Center Dead Zone", "${(deadZone * 100).toInt()}%", deadZone, 0.0f..0.20f) {
-                    deadZone = it
+                SliderRow("Visual Wheel Lock", "±${visualWheelLock.toInt()}°", visualWheelLock, 90f..180f) {
+                    visualWheelLock = it
+                }
+                SliderRow("Center Dead Zone", "±${String.format("%.1f", deadZoneDeg)}°", deadZoneDeg, 0.0f..8.0f) {
+                    deadZoneDeg = it
                 }
                 SliderRow("Low-Pass Smoothing", "${smoothingMs.toInt()} ms", smoothingMs, 5f..100f) {
                     smoothingMs = it
@@ -257,7 +261,9 @@ fun SteeringSettingsScreen(
                             currentSettings.copy(
                                 sensitivity = sensitivity,
                                 maxAngleDegrees = maxAngle,
-                                deadZoneFraction = deadZone,
+                                visualMaxWheelDegrees = visualWheelLock,
+                                deadZoneDegrees = deadZoneDeg,
+                                deadZoneFraction = null,
                                 responseCurve = curveType,
                                 smoothingTimeConstantSeconds = smoothingMs / 1000f,
                                 invertDirection = invertSteering

@@ -237,10 +237,11 @@ fun DashboardCockpitScreen(
                 )
             }
 
-            // CENTER ANCHOR: 3-Spoke Steering Wheel + Horn
+            // CENTER ANCHOR: 3-Spoke Steering Wheel + Horn (Visual lock mapped smoothly to ±visualMaxWheelDegrees)
             val wheelSize = 232.dp * s
             SteeringWheelView(
-                steeringAngleDegrees = processedSteering.rawAngleDegrees,
+                steeringAngleDegrees = processedSteering.visualWheelDegrees,
+                maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
                 isHornActive = secondaryState.hornActive,
                 onHornPress = { dispatch(ControllerAction.PressHorn) },
                 onHornRelease = { dispatch(ControllerAction.ReleaseHorn) },

@@ -36,14 +36,16 @@ import kotlin.math.sin
 @Composable
 fun SteeringWheelView(
     steeringAngleDegrees: Float,
+    maxVisualLockDegrees: Float = 135.0f,
     isHornActive: Boolean,
     onHornPress: () -> Unit,
     onHornRelease: () -> Unit,
     wheelSize: Dp = 246.dp,
     modifier: Modifier = Modifier
 ) {
+    val lockedTarget = steeringAngleDegrees.coerceIn(-maxVisualLockDegrees, maxVisualLockDegrees)
     val animatedRotation = animateFloatAsState(
-        targetValue = steeringAngleDegrees,
+        targetValue = lockedTarget,
         animationSpec = tween(durationMillis = 24),
         label = "wheel_rotation"
     )
