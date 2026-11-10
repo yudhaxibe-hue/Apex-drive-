@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apexdrive.core.haptics.HapticSettings
 import com.apexdrive.core.model.PedalCurveType
 import com.apexdrive.core.model.PedalSettings
 import com.apexdrive.core.steering.ResponseCurveType
@@ -27,6 +28,7 @@ fun SteeringSettingsScreen(
     currentSettings: SteeringSettings,
     acceleratorSettings: PedalSettings,
     brakeSettings: PedalSettings,
+    hapticSettings: HapticSettings = HapticSettings(),
     showSecondaryControls: Boolean,
     telemetry: ConnectionTelemetry,
     onCalibrateNow: () -> Unit,
@@ -34,6 +36,7 @@ fun SteeringSettingsScreen(
         steeringSettings: SteeringSettings,
         accelSettings: PedalSettings,
         brakeSettings: PedalSettings,
+        hapticSettings: HapticSettings,
         showSecondary: Boolean,
         targetHost: String,
         targetPort: Int
@@ -56,6 +59,14 @@ fun SteeringSettingsScreen(
     var accelCurve by remember { mutableStateOf(acceleratorSettings.responseCurve) }
     var brakeSens by remember { mutableFloatStateOf(brakeSettings.sensitivity) }
     var brakeCurve by remember { mutableStateOf(brakeSettings.responseCurve) }
+
+    var hapticsEnabled by remember { mutableStateOf(hapticSettings.enabled) }
+    var hapticIntensity by remember { mutableFloatStateOf(hapticSettings.intensityFraction) }
+    var steeringTickInterval by remember { mutableFloatStateOf(hapticSettings.steeringTickIntervalDegrees) }
+    var centerNotchEnabled by remember { mutableStateOf(hapticSettings.steeringCenterNotchEnabled) }
+    var lockThudEnabled by remember { mutableStateOf(hapticSettings.steeringLockThudEnabled) }
+    var pedalHapticsEnabled by remember { mutableStateOf(hapticSettings.pedalHapticsEnabled) }
+    var controlsHapticsEnabled by remember { mutableStateOf(hapticSettings.controlsHapticsEnabled) }
 
     var showSecondary by remember { mutableStateOf(showSecondaryControls) }
 
@@ -242,6 +253,116 @@ fun SteeringSettingsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
                     )
                 }
+
+                // Universal DualSense-Inspired Haptics Section
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF111317))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "UNIVERSAL HAPTIC FEEDBACK (ALL GAMES)",
+                            color = if (hapticsEnabled) Color(0xFF00E5FF) else Color(0xFF7D8594),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(
+                            checked = hapticsEnabled,
+                            onCheckedChange = { hapticsEnabled = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                        )
+                    }
+
+                    if (hapticsEnabled) {
+                        SliderRow(
+                            label = "Haptic Intensity",
+                            valueText = "${(hapticIntensity * 100).toInt()}%",
+                            value = hapticIntensity,
+                            range = 0.25f..1.0f
+                        ) {
+                            hapticIntensity = it
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Steering Detent Tick Interval", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(5f, 10f, 15f, 20f).forEach { interval ->
+                                    CurveChip(
+                                        title = "${interval.toInt()}°",
+                                        selected = kotlin.math.abs(steeringTickInterval - interval) < 0.5f
+                                    ) {
+                                        steeringTickInterval = interval
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("0° Center Notch Tick (8ms)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                            Switch(
+                                checked = centerNotchEnabled,
+                                onCheckedChange = { centerNotchEnabled = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("±Lock Double-Pulse Thud (30-40ms)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                            Switch(
+                                checked = lockThudEnabled,
+                                onCheckedChange = { lockThudEnabled = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Gas & Brake Progressive Pedals", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                            Switch(
+                                checked = pedalHapticsEnabled,
+                                onCheckedChange = { pedalHapticsEnabled = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Shifter Clunks & Switch Clicks", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                            Switch(
+                                checked = controlsHapticsEnabled,
+                                onCheckedChange = { controlsHapticsEnabled = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -275,6 +396,15 @@ fun SteeringSettingsScreen(
                             brakeSettings.copy(
                                 sensitivity = brakeSens,
                                 responseCurve = brakeCurve
+                            ),
+                            HapticSettings(
+                                enabled = hapticsEnabled,
+                                intensityFraction = hapticIntensity,
+                                steeringTickIntervalDegrees = steeringTickInterval,
+                                steeringCenterNotchEnabled = centerNotchEnabled,
+                                steeringLockThudEnabled = lockThudEnabled,
+                                pedalHapticsEnabled = pedalHapticsEnabled,
+                                controlsHapticsEnabled = controlsHapticsEnabled
                             ),
                             showSecondary,
                             hostInput.trim().ifEmpty { telemetry.targetHost },

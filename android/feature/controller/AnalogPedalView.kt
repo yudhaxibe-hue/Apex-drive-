@@ -57,6 +57,7 @@ fun AnalogPedalView(
     pedalSettings: PedalSettings = PedalSettings(),
     resetToken: Int = 0,
     onValueChanged: (Float) -> Unit,
+    onHapticSample: ((effectiveValue: Float, isTouching: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var rawTravel by remember { mutableFloatStateOf(0.0f) }
@@ -77,6 +78,10 @@ fun AnalogPedalView(
 
     LaunchedEffect(effectiveValue) {
         onValueChanged(effectiveValue)
+    }
+
+    LaunchedEffect(effectiveValue, isTouching) {
+        onHapticSample?.invoke(effectiveValue, isTouching)
     }
 
     val animatedFill = animateFloatAsState(

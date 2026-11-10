@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apexdrive.core.haptics.*
 import com.apexdrive.core.model.*
 import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.SteeringEngine
@@ -47,6 +48,7 @@ fun DashboardCockpitScreen(
     showSecondaryControls: Boolean = true,
     lifecyclePauseToken: Int = 0,
     externalCalibrationTick: Int = 0,
+    hapticController: HapticFeedbackController = NoOpHapticFeedbackController,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -64,11 +66,51 @@ fun DashboardCockpitScreen(
             brakeValue = 0.0f
             gasValue = 0.0f
             secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause)
+            hapticController.pauseAndCancel()
         }
     }
 
     fun dispatch(action: ControllerAction) {
-        secondaryState = ControllerStateMachine.reduce(secondaryState, action)
+        val previousState = secondaryState
+        val nextState = ControllerStateMachine.reduce(previousState, action)
+        secondaryState = nextState
+
+        when (action) {
+            is ControllerAction.SelectGear ->
+                hapticController.triggerMechanicalControl(
+                    control = MechanicalControlType.GEAR_SHIFT,
+                    changed = nextState.gear != previousState.gear
+                )
+            is ControllerAction.ToggleEBrake ->
+                hapticController.triggerMechanicalControl(MechanicalControlType.E_BRAKE)
+            is ControllerAction.PressDPad ->
+                if (action.direction != DPadDirection.NONE && action.direction != previousState.dPadDirection) {
+                    hapticController.triggerTactileControl(TactileControlType.DPAD)
+                }
+            is ControllerAction.PressHorn ->
+                if (!previousState.hornActive) {
+                    hapticController.triggerTactileControl(TactileControlType.HORN)
+                }
+            is ControllerAction.ToggleHeadlights ->
+                hapticController.triggerTactileControl(TactileControlType.HEADLIGHTS)
+            is ControllerAction.ToggleCamera ->
+                hapticController.triggerTactileControl(TactileControlType.CAMERA)
+            is ControllerAction.ToggleFrontDiffLock,
+            is ControllerAction.ToggleRearDiffLock ->
+                hapticController.triggerTactileControl(TactileControlType.DIFF_LOCK)
+            is ControllerAction.ToggleLeftIndicator,
+            is ControllerAction.ToggleRightIndicator ->
+                hapticController.triggerTactileControl(TactileControlType.TURN_SIGNAL)
+            is ControllerAction.PressPaddleMinus,
+            is ControllerAction.PressPaddlePlus ->
+                hapticController.triggerTactileControl(TactileControlType.PADDLE_SHIFT)
+            is ControllerAction.ReleaseDPad,
+            is ControllerAction.ReleaseHorn,
+            is ControllerAction.ReleasePaddleMinus,
+            is ControllerAction.ReleasePaddlePlus,
+            is ControllerAction.LifecyclePause,
+            is ControllerAction.ResetSafe -> Unit
+        }
     }
 
     val processedSteering = remember(currentRawOrientation, combinedCalTick, steeringSettings) {
@@ -76,6 +118,16 @@ fun DashboardCockpitScreen(
             currentOrientation = currentRawOrientation,
             timestampMs = System.currentTimeMillis(),
             axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
+        )
+    }
+
+    LaunchedEffect(processedSteering) {
+        hapticController.onSteeringUpdated(
+            rawAngleDegrees = processedSteering.rawAngleDegrees,
+            visualWheelDegrees = processedSteering.visualWheelDegrees,
+            maxAngleDegrees = steeringSettings.maxAngleDegrees,
+            deadZoneDegrees = steeringSettings.effectiveDeadZoneDegrees(),
+            isCalibrated = processedSteering.isCalibrationValid
         )
     }
 
@@ -256,6 +308,8 @@ fun DashboardCockpitScreen(
                 isCalibrated = isCalibrated,
                 onRecalibrate = {
                     steeringEngine.calibrate(currentRawOrientation)
+                    hapticController.resetOnCalibration()
+                    hapticController.triggerTactileControl(TactileControlType.CALIBRATE)
                     calibrationTick += 1
                 },
                 modifier = Modifier.offset(x = cx - trimW / 2f, y = 272.dp * s)
@@ -375,6 +429,9 @@ fun DashboardCockpitScreen(
                 pedalSettings = brakeSettings,
                 resetToken = lifecyclePauseToken,
                 onValueChanged = { brakeValue = it },
+                onHapticSample = { value, touching ->
+                    hapticController.onPedalUpdated(HapticPedalId.BRAKE, value, touching)
+                },
                 modifier = Modifier
                     .size(pedalW, pedalH)
                     .offset(x = cx - (362.dp * s), y = h - pedalH - (6.dp * s))
@@ -386,6 +443,9 @@ fun DashboardCockpitScreen(
                 pedalSettings = acceleratorSettings,
                 resetToken = lifecyclePauseToken,
                 onValueChanged = { gasValue = it },
+                onHapticSample = { value, touching ->
+                    hapticController.onPedalUpdated(HapticPedalId.ACCELERATOR, value, touching)
+                },
                 modifier = Modifier
                     .size(pedalW, pedalH)
                     .offset(x = cx + (276.dp * s), y = h - pedalH - (6.dp * s))
