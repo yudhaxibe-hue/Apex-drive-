@@ -100,3 +100,18 @@ Spec §7.1–§7.4 and §11 require persistent game profiles with schema version
 2. **Fail-Closed Corrupt Store Protection**: If on-disk `profiles.json` fails JSON decoding or schema validation, [`ProfileStore`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Profiles/ProfileStore.swift) enters `storeFailureReason != nil` and [`InputRouter`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Input/InputRouter.swift) immediately neutralizes outputs (`.profileCorruptOrIncompatible`) until the user explicitly recovers via `resetToBuiltInProfiles()`.
 3. **Browser Safe-by-Default Policy & Local Test Screen**: Safari, Chrome, Brave, and Edge never auto-trigger blind keyboard strokes by bundle ID; browser profiles are activated explicitly via Manual Override and verified against [`docs/testing/browser_input_test_page.html`](file:///Users/yudha/Documents/ApexDrive/docs/testing/browser_input_test_page.html) without script injection into third-party websites.
 4. **Physical Steering Lock & Visual Synchronization Curve**: Updated mobile [`SteeringEngine`](file:///Users/yudha/Documents/ApexDrive/android/core/steering/SteeringEngine.kt) with continuous phase unwrapping across `±180°`, `±45°` comfortable physical tilt clamp, `±2°` level deadzone, and `±135°` synchronized visual wheel lock.
+
+---
+
+## ADR-006: Universal DualSense-Inspired Haptics & M7 Performance Hardening
+
+### Status
+Accepted
+
+### Context
+The universal mobile controller must provide tactile feedback across every driving game (steering progression detents, `0°` center notch, `±45°` lock double-pulse thud, progressive pedal feedback, and mechanical switch clunks/clicks) without adding input latency to UDP telemetry or triggering unsupported primitive drops on Honor 200's vibrator HAL. Furthermore, live telemetry profiling identified SwiftUI redraw CPU overhead on macOS (`82.9%`) and excess `SENSOR_DELAY_GAME` Compose redraw churn on Android.
+
+### Decisions
+1. **Pure Planner + Non-Blocking Step/Waveform Executor (`android/core/haptics/`)**: Isolated deterministic cue planning ([`HapticEngine`](file:///Users/yudha/Documents/ApexDrive/android/core/haptics/HapticEngine.kt)) from Android's dedicated single-thread vibrator executor ([`AndroidHapticFeedbackManager`](file:///Users/yudha/Documents/ApexDrive/android/core/haptics/AndroidHapticFeedbackManager.kt)). Empirically verified Honor 200 (`ELI-NX9`) drops `VibrationEffect.Composition` primitives (`ignored_unsupported`) while executing `VibrationEffect.createOneShot` and `createWaveform` reliably (`finished`); used capability-aware amplitude/duration scaling with priority protection so low-priority micro-ticks never cancel lock thuds or shifter clunks.
+2. **UI-Decoupled Zero-Latency Routing & Sensor Pacing**: Decoupled macOS `InputRouter.routePacket` (`0 ms` delay on all arriving frames) from SwiftUI `@Published` diffing in [`CompanionCoordinator`](file:///Users/yudha/Documents/ApexDrive/macos/App/CompanionCoordinator.swift) (`20 Hz` when active, `2 Hz` when backgrounded behind external games) and capped Android Compose IMU updates to `15 ms` (`~66 Hz`) with coordinated `50 Hz` UDP scheduling, cutting macOS backgrounded gameplay CPU from `82.9%` down to `3.5%`.
+3. **NaN/Infinity Wire Hardening**: Added explicit `.isFinite()` sanitization in [`PacketCodec.kt`](file:///Users/yudha/Documents/ApexDrive/android/core/transport/PacketCodec.kt) before range clamping (complementing receiver-side checks in [`PacketCodec.swift`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Transport/PacketCodec.swift)).

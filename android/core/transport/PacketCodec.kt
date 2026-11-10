@@ -33,10 +33,15 @@ object PacketCodec {
         buffer.putLong(sequence)
         buffer.putLong(timestampMs)
 
-        buffer.putFloat(controllerState.steering.coerceIn(-1.0f, 1.0f))
-        buffer.putFloat(controllerState.rawAngleDegrees)
-        buffer.putFloat(controllerState.accelerator.coerceIn(0.0f, 1.0f))
-        buffer.putFloat(controllerState.brake.coerceIn(0.0f, 1.0f))
+        val safeSteer = if (controllerState.steering.isFinite()) controllerState.steering.coerceIn(-1.0f, 1.0f) else 0.0f
+        val safeAngle = if (controllerState.rawAngleDegrees.isFinite()) controllerState.rawAngleDegrees.coerceIn(-360.0f, 360.0f) else 0.0f
+        val safeAccel = if (controllerState.accelerator.isFinite()) controllerState.accelerator.coerceIn(0.0f, 1.0f) else 0.0f
+        val safeBrake = if (controllerState.brake.isFinite()) controllerState.brake.coerceIn(0.0f, 1.0f) else 0.0f
+
+        buffer.putFloat(safeSteer)
+        buffer.putFloat(safeAngle)
+        buffer.putFloat(safeAccel)
+        buffer.putFloat(safeBrake)
 
         var flags: Int = 0
         if (controllerState.handbrake || secondaryState.eBrakeEngaged) flags = flags or 0x01

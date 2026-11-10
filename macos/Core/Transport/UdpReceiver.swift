@@ -13,6 +13,7 @@ public final class UdpReceiver: @unchecked Sendable {
     private var socketFd: Int32 = -1
     private var receiveSource: DispatchSourceRead?
     private let queue = DispatchQueue(label: "com.apexdrive.udpreceiver", qos: .userInteractive)
+    private var receiveBuffer = [UInt8](repeating: 0, count: 2048)
 
     public init(port: UInt16 = 53535) {
         self.port = port
@@ -81,15 +82,16 @@ public final class UdpReceiver: @unchecked Sendable {
     }
 
     private func readPendingPackets() {
-        var buffer = [UInt8](repeating: 0, count: 2048)
-
         while true {
             var clientAddr = sockaddr_in()
             var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
 
             let bytesRead = withUnsafeMutablePointer(to: &clientAddr) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    recvfrom(socketFd, &buffer, buffer.count, MSG_DONTWAIT, $0, &addrLen)
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { addrPtr in
+                    receiveBuffer.withUnsafeMutableBytes { bufPtr in
+                        guard let base = bufPtr.baseAddress else { return -1 }
+                        return recvfrom(socketFd, base, bufPtr.count, MSG_DONTWAIT, addrPtr, &addrLen)
+                    }
                 }
             }
 
@@ -97,7 +99,7 @@ public final class UdpReceiver: @unchecked Sendable {
                 break
             }
 
-            let data = Data(buffer[0..<bytesRead])
+            let data = Data(receiveBuffer[0..<bytesRead])
             let ipCStr = inet_ntoa(clientAddr.sin_addr)
             let ipString = ipCStr.map { String(cString: $0) } ?? "unknown"
             let srcPort = UInt16(bigEndian: clientAddr.sin_port)

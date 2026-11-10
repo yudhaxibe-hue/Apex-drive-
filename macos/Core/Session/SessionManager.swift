@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SessionMetrics: Sendable {
+public struct SessionMetrics: Equatable, Sendable {
     public var totalPacketsReceived: UInt64 = 0
     public var droppedPackets: UInt64 = 0
     public var outOfOrderPackets: UInt64 = 0

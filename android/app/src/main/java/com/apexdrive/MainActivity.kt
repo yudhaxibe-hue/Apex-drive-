@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private var lastTransmittedState: ControllerState = ControllerState.neutral()
     private var lastSecondaryState: SecondaryControlsState = SecondaryControlsState()
+    private var lastSensorUiPushMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -261,6 +262,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR ||
             event.sensor.type == Sensor.TYPE_ROTATION_VECTOR
         ) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if ((nowMs - lastSensorUiPushMs) < 15L) {
+                return
+            }
+            lastSensorUiPushMs = nowMs
             val q = Quaternion.fromAndroidRotationVector(event.values)
             rawOrientationState.value = q
         }

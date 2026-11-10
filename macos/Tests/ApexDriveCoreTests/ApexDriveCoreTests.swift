@@ -450,4 +450,159 @@ final class ApexDriveCoreTests: XCTestCase {
         adapter.apply(packet: dpadPaddlePkt, profile: browserArrowProfile)
         XCTAssertEqual(adapter.currentlyHeldKeyCodes, Set([13, 14]))
     }
+
+    func testHighRateStressCorruptBurstsAndSessionHandoffAfterWatchdog() throws {
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let adapter = KeyboardMouseAdapter(sink: sink)
+        let store = ProfileStore(storageURL: nil, loadDefaultsIfMissing: true)
+        let router = InputRouter(
+            keyboardAdapter: adapter,
+            profileStore: store,
+            selfBundleIdentifier: "com.apexdrive.Desktop"
+        )
+        let textEdit = ForegroundAppInfo(
+            displayName: "TextEdit",
+            bundleIdentifier: "com.apple.TextEdit",
+            processIdentifier: 101
+        )
+
+        final class StressDelegate: SessionManagerDelegate {
+            let router: InputRouter
+            let app: ForegroundAppInfo
+            var delivered = 0
+            var neutralizations = 0
+
+            init(router: InputRouter, app: ForegroundAppInfo) {
+                self.router = router
+                self.app = app
+            }
+
+            func sessionDidReceiveState(_ packet: ControllerPacket, metrics: SessionMetrics, sourceAddress: String) {
+                delivered += 1
+                router.routePacket(packet, foregroundApp: app)
+            }
+
+            func sessionDidNeutralizeInputs(reason: String) {
+                neutralizations += 1
+                router.releaseAll(reason: reason)
+            }
+        }
+
+        let manager = SessionManager(watchdogTimeoutSeconds: 0.200)
+        let spy = StressDelegate(router: router, app: textEdit)
+        manager.delegate = spy
+
+        let validSession: UInt64 = 0x123456789ABCDEF0
+        let intruderSession: UInt64 = 0xDEADBEEFCAFEBABE
+
+        for i in 1...4000 {
+            let seq = UInt64(i)
+            let steer = Float(sin(Double(i) * 0.05))
+            let pkt = PacketCodec.encode(
+                sessionId: validSession,
+                sequence: seq,
+                timestampMs: seq * 20,
+                steering: steer,
+                rawAngle: steer * 45.0,
+                accelerator: (i % 100 < 50) ? 0.8 : 0.0,
+                brake: (i % 100 >= 50) ? 0.6 : 0.0
+            )
+            manager.processIncomingDataSync(pkt)
+
+            if i % 8 == 0 {
+                // Inject malformed / wrong-CRC / intruder session / duplicate frames
+                manager.processIncomingDataSync(Data([0x41, 0x50, 0x45])) // truncated
+                var badCrc = pkt
+                badCrc[55] ^= 0xFF
+                manager.processIncomingDataSync(badCrc) // CRC mismatch
+
+                let intruderPkt = PacketCodec.encode(
+                    sessionId: intruderSession,
+                    sequence: seq,
+                    timestampMs: seq * 20,
+                    steering: 1.0,
+                    rawAngle: 45.0,
+                    accelerator: 1.0,
+                    brake: 0.0
+                )
+                manager.processIncomingDataSync(intruderPkt) // foreign session while live
+                manager.processIncomingDataSync(pkt) // duplicate sequence
+            }
+        }
+
+        XCTAssertEqual(spy.delivered, 4000)
+        XCTAssertEqual(manager.metrics.rejectedInvalidPackets, 1000) // 500 truncated + 500 bad CRC
+        XCTAssertEqual(manager.metrics.wrongSessionPackets, 500)
+        XCTAssertEqual(manager.metrics.outOfOrderPackets, 500)
+
+        // Watchdog timeout must release all held keys
+        let expired = manager.watchdog.evaluateTimeout(at: Date().addingTimeInterval(0.300))
+        XCTAssertTrue(expired)
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
+
+        // Fresh reconnect from a new phone session after timeout must cleanly resume control
+        let newSessionPkt = PacketCodec.encode(
+            sessionId: intruderSession,
+            sequence: 1,
+            timestampMs: 90_000,
+            steering: 0.0,
+            rawAngle: 0.0,
+            accelerator: 0.9,
+            brake: 0.0
+        )
+        manager.processIncomingDataSync(newSessionPkt)
+        XCTAssertEqual(manager.activeSessionId, intruderSession)
+        XCTAssertEqual(adapter.currentlyHeldKeyCodes, Set([13])) // 'W' pressed cleanly
+    }
+
+    func testRapidForegroundSwitchAndEmergencyToggleLeavesZeroStuckKeys() throws {
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let adapter = KeyboardMouseAdapter(sink: sink)
+        let store = ProfileStore(storageURL: nil, loadDefaultsIfMissing: true)
+        let router = InputRouter(
+            keyboardAdapter: adapter,
+            profileStore: store,
+            selfBundleIdentifier: "com.apexdrive.Desktop"
+        )
+
+        let textEdit = ForegroundAppInfo(displayName: "TextEdit", bundleIdentifier: "com.apple.TextEdit", processIdentifier: 10)
+        let apexDriveSelf = ForegroundAppInfo(displayName: "ApexDrive", bundleIdentifier: "com.apexdrive.Desktop", processIdentifier: 11)
+        let finderApp = ForegroundAppInfo(displayName: "Finder", bundleIdentifier: "com.apple.finder", processIdentifier: 12)
+
+        let drivingPkt = try PacketCodec.decode(
+            PacketCodec.encode(
+                sessionId: 88,
+                sequence: 1,
+                timestampMs: 1000,
+                steering: -0.9,
+                rawAngle: -40.0,
+                accelerator: 1.0,
+                brake: 0.0,
+                flags: 0x0F, // includes handbrake Space + A + W
+                gear: 3,
+                dPad: 1
+            )
+        )
+
+        _ = router.routePacket(drivingPkt, foregroundApp: textEdit)
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.isEmpty)
+
+        // Switch focus to ApexDrive itself -> immediate releaseAll
+        let selfStatus = router.routePacket(drivingPkt, foregroundApp: apexDriveSelf)
+        XCTAssertEqual(selfStatus, .pausedSelfFocused)
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
+
+        // Resume in TextEdit, then switch to Finder (unconfigured) -> immediate releaseAll
+        _ = router.routePacket(drivingPkt, foregroundApp: textEdit)
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.isEmpty)
+        let finderStatus = router.routePacket(drivingPkt, foregroundApp: finderApp)
+        XCTAssertEqual(finderStatus, .unconfiguredApp(bundleId: "com.apple.finder"))
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
+
+        // Resume, then hit Emergency Disable -> immediate releaseAll
+        _ = router.routePacket(drivingPkt, foregroundApp: textEdit)
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.isEmpty)
+        router.isEmergencyDisabled = true
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
+    }
 }

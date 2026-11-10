@@ -145,9 +145,19 @@ fun DashboardCockpitScreen(
         appActive = true
     )
 
-    // Immediate emission on any control or steering change
+    // Coordinated ~50 Hz transmission with immediate dispatch for discrete button/gear/indicator edges
+    var lastTxTimeMs by remember { mutableLongStateOf(0L) }
+    var lastDiscreteSig by remember { mutableStateOf<Triple<SecondaryControlsState, Boolean, Int>?>(null) }
+
     LaunchedEffect(processedSteering, brakeValue, gasValue, secondaryState, isCalibrated) {
-        onStateUpdated(buildControllerState(), secondaryState)
+        val now = System.currentTimeMillis()
+        val discreteSig = Triple(secondaryState, isCalibrated, combinedCalTick)
+        val isDiscreteEdge = discreteSig != lastDiscreteSig
+        if (isDiscreteEdge || (now - lastTxTimeMs) >= 16L) {
+            lastTxTimeMs = now
+            lastDiscreteSig = discreteSig
+            onStateUpdated(buildControllerState(), secondaryState)
+        }
     }
 
     // Periodic ~50 Hz state/heartbeat transmitter keeps macOS Watchdog alive during steady hold
@@ -160,15 +170,20 @@ fun DashboardCockpitScreen(
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(20L)
+            val now = System.currentTimeMillis()
+            if ((now - lastTxTimeMs) < 15L) {
+                continue
+            }
+            lastTxTimeMs = now
             val liveSteer = steeringEngine.processOrientation(
                 currentOrientation = latestOrientation,
-                timestampMs = System.currentTimeMillis(),
+                timestampMs = now,
                 axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
             )
             val heartbeatState = ControllerState(
                 sessionId = "local-wifi-session",
-                sequenceNumber = System.currentTimeMillis(),
-                timestampMs = System.currentTimeMillis(),
+                sequenceNumber = now,
+                timestampMs = now,
                 steering = liveSteer.normalizedSteering,
                 rawAngleDegrees = liveSteer.rawAngleDegrees,
                 accelerator = latestGas,

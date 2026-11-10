@@ -1,9 +1,12 @@
 import Foundation
 import Combine
 import Darwin
+#if canImport(AppKit)
+import AppKit
+#endif
 import ApexDriveCore
 
-public struct LiveControllerSnapshot: Sendable {
+public struct LiveControllerSnapshot: Equatable, Sendable {
     public var steering: Float = 0.0
     public var rawAngle: Float = 0.0
     public var accelerator: Float = 0.0
@@ -81,6 +84,9 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     private let diagnostics: DiagnosticsRecorder
     private let router: InputRouter
     private var permissionTimer: Timer?
+    private var lastUiRefreshTimestamp: TimeInterval = 0
+    private var cachedForegroundBundleId: String?
+    private var cachedResolvedProfile: GameProfile?
 
     public init() {
         self.receiver = UdpReceiver(port: 53535)
@@ -281,13 +287,23 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         }
     }
 
+    public func clearLogs() {
+        diagnostics.clear()
+        logs = diagnostics.snapshot()
+    }
+
     private func handleForegroundAppChanged(_ app: ForegroundAppInfo) {
         foregroundApp = app
         if let bid = app.bundleIdentifier, bid != Bundle.main.bundleIdentifier {
             lastExternalApp = app
         }
-        activeProfile = router.resolvedProfile(for: app)
-        if activeProfile == nil {
+        let resolved = router.resolvedProfile(for: app)
+        cachedForegroundBundleId = app.bundleIdentifier
+        cachedResolvedProfile = resolved
+        if activeProfile != resolved {
+            activeProfile = resolved
+        }
+        if resolved == nil {
             router.releaseAll(reason: "Switched to unconfigured app \(app.displayName)")
         } else if app.bundleIdentifier == Bundle.main.bundleIdentifier {
             router.releaseAll(reason: "Switched focus to ApexDrive")
@@ -296,25 +312,39 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     }
 
     private func refreshRoutingPreview() {
-        activeProfile = router.resolvedProfile(for: foregroundApp)
+        let resolved = router.resolvedProfile(for: foregroundApp)
+        cachedForegroundBundleId = foregroundApp.bundleIdentifier
+        cachedResolvedProfile = resolved
+        if activeProfile != resolved {
+            activeProfile = resolved
+        }
+
+        let newStatus: RoutingStatus
         if isEmergencyDisabled {
-            routingStatus = .emergencyDisabled
+            newStatus = .emergencyDisabled
         } else if let storeErr = profileStoreError {
-            routingStatus = .profileCorruptOrIncompatible(reason: storeErr)
+            newStatus = .profileCorruptOrIncompatible(reason: storeErr)
         } else if foregroundApp.bundleIdentifier == Bundle.main.bundleIdentifier {
-            routingStatus = .pausedSelfFocused
-        } else if let profile = activeProfile {
+            newStatus = .pausedSelfFocused
+        } else if let profile = resolved {
             if profile.inputMode == .virtualGamepad {
-                routingStatus = .adapterUnavailable(virtualGamepadAvailability.statusDescription)
+                newStatus = .adapterUnavailable(virtualGamepadAvailability.statusDescription)
             } else if !adapterAvailability.isUsable {
-                routingStatus = .adapterUnavailable(adapterAvailability.statusDescription)
+                newStatus = .adapterUnavailable(adapterAvailability.statusDescription)
             } else {
-                routingStatus = .active(profileName: profile.displayName, adapterName: keyboardAdapter.displayName)
+                newStatus = .active(profileName: profile.displayName, adapterName: keyboardAdapter.displayName)
             }
         } else {
-            routingStatus = .unconfiguredApp(bundleId: foregroundApp.bundleIdentifier)
+            newStatus = .unconfiguredApp(bundleId: foregroundApp.bundleIdentifier)
         }
-        heldKeySummary = keyboardAdapter.lastActionSummary
+
+        if routingStatus != newStatus {
+            routingStatus = newStatus
+        }
+        let summary = keyboardAdapter.lastActionSummary
+        if heldKeySummary != summary {
+            heldKeySummary = summary
+        }
     }
 
     // MARK: - UdpReceiverDelegate (called on UDP queue)
@@ -326,13 +356,65 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     nonisolated public func sessionDidReceiveState(_ packet: ControllerPacket, metrics: SessionMetrics, sourceAddress: String) {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
-            self.isPhoneConnected = true
-            self.phoneIpAddress = sourceAddress
-            self.metrics = metrics
-            self.liveSnapshot = LiveControllerSnapshot(packet: packet)
-            self.routingStatus = self.router.routePacket(packet, foregroundApp: self.foregroundApp)
-            self.heldKeySummary = self.keyboardAdapter.lastActionSummary
-            self.activeProfile = self.router.resolvedProfile(for: self.foregroundApp)
+
+            // 1. Always execute input routing at zero UI-throttle delay!
+            let newRoutingStatus = self.router.routePacket(packet, foregroundApp: self.foregroundApp)
+            let newHeldSummary = self.keyboardAdapter.lastActionSummary
+
+            // 2. Immediately publish discrete state transitions ONLY when changed (eliminates ~500 redundant SwiftUI invalidations/s)
+            if !self.isPhoneConnected {
+                self.isPhoneConnected = true
+            }
+            if self.phoneIpAddress != sourceAddress {
+                self.phoneIpAddress = sourceAddress
+            }
+            if self.routingStatus != newRoutingStatus {
+                self.routingStatus = newRoutingStatus
+            }
+            if self.heldKeySummary != newHeldSummary {
+                self.heldKeySummary = newHeldSummary
+            }
+            if self.cachedForegroundBundleId != self.foregroundApp.bundleIdentifier {
+                let resolved = self.router.resolvedProfile(for: self.foregroundApp)
+                self.cachedForegroundBundleId = self.foregroundApp.bundleIdentifier
+                self.cachedResolvedProfile = resolved
+                if self.activeProfile != resolved {
+                    self.activeProfile = resolved
+                }
+            }
+
+            // 3. Publish continuous UI telemetry gauges cleanly:
+            //    - ~20 Hz (50ms) while ApexDrive window is active (smooth Input Monitor)
+            //    - ~2 Hz (500ms) while user is actively driving inside a background/external game (minimal CPU impact)
+            //    Note: discrete button/gear/indicator edges always update immediately, and router.routePacket ran above at 0ms delay.
+            let nextSnapshot = LiveControllerSnapshot(packet: packet)
+            let discreteEdge = nextSnapshot.turnIndicator != self.liveSnapshot.turnIndicator
+                || nextSnapshot.gearLabel != self.liveSnapshot.gearLabel
+                || nextSnapshot.handbrake != self.liveSnapshot.handbrake
+                || nextSnapshot.hornActive != self.liveSnapshot.hornActive
+                || nextSnapshot.dPadLabel != self.liveSnapshot.dPadLabel
+                || nextSnapshot.headlightsOn != self.liveSnapshot.headlightsOn
+                || nextSnapshot.cameraViewToggle != self.liveSnapshot.cameraViewToggle
+                || nextSnapshot.paddleMinusActive != self.liveSnapshot.paddleMinusActive
+                || nextSnapshot.paddlePlusActive != self.liveSnapshot.paddlePlusActive
+
+            #if canImport(AppKit)
+            let isUiVisibleActive = NSApp.isActive
+            #else
+            let isUiVisibleActive = true
+            #endif
+            let uiInterval = isUiVisibleActive ? 0.050 : 0.500
+
+            let now = ProcessInfo.processInfo.systemUptime
+            if discreteEdge || (now - self.lastUiRefreshTimestamp) >= uiInterval {
+                self.lastUiRefreshTimestamp = now
+                if self.liveSnapshot != nextSnapshot {
+                    self.liveSnapshot = nextSnapshot
+                }
+                if self.metrics != metrics {
+                    self.metrics = metrics
+                }
+            }
         }
     }
 

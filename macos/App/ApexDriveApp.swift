@@ -940,8 +940,12 @@ struct ConnectionView: View {
                     coordinator.resetSession()
                 }
                 .buttonStyle(.borderedProminent)
+                Button("Clear Diagnostics Log") {
+                    coordinator.clearLogs()
+                }
+                .buttonStyle(.bordered)
                 StatusPill(
-                    title: coordinator.isListening ? "UDP Socket Listening" : "Receiver Stopped",
+                    title: coordinator.isListening ? "UDP Socket Listening (Local-Only)" : "Receiver Stopped",
                     color: coordinator.isListening ? .green : .red
                 )
             }
