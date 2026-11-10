@@ -1,15 +1,18 @@
 package com.apexdrive.feature.controller
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -18,270 +21,368 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apexdrive.core.model.*
 import com.apexdrive.core.motion.Quaternion
-import com.apexdrive.core.steering.ProcessedSteering
 import com.apexdrive.core.steering.SteeringEngine
-import com.apexdrive.core.steering.SteeringSettings
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlin.math.min
 
 /**
- * Main Landscape Racing Dashboard Screen derived from the user reference image:
- * - Analog Brake Pedal on left
- * - Analog Gas Pedal on right
- * - Rotating sports steering wheel in center
- * - Secondary controls (D-Pad, Gear Selector, E-Brake, Headlights, Camera, Turn indicators)
- * - Calibration status & quick recalibration
- * - Non-overlapping layout with ergonomic thumb reach
+ * Reference-Audited Landscape Cockpit Dashboard (Honor 200 5G 820dp x 369dp & tablets).
+ * - Matte charcoal canvas (#17181B) with precision engineering square grid (#202226)
+ * - Pure deterministic ControllerStateMachine reducer for all buttons & indicators
+ * - Continuous ~50 Hz telemetry/heartbeat transmission independent of input deltas
+ * - Cutout & gesture-bar safe positioning with zero element overlap
  */
 @Composable
 fun DashboardCockpitScreen(
     steeringEngine: SteeringEngine,
     currentRawOrientation: Quaternion,
     isConnectedToMac: Boolean = false,
+    targetHost: String = "10.167.84.208",
     latencyMs: Int = 0,
-    onStateUpdated: (ControllerState) -> Unit,
+    acceleratorSettings: PedalSettings = PedalSettings(),
+    brakeSettings: PedalSettings = PedalSettings(),
+    showSecondaryControls: Boolean = true,
+    lifecyclePauseToken: Int = 0,
+    onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var brakeValue by remember { mutableFloatStateOf(0.0f) }
     var gasValue by remember { mutableFloatStateOf(0.0f) }
     var secondaryState by remember { mutableStateOf(SecondaryControlsState()) }
-    var isCalibrated by remember { mutableStateOf(steeringEngine.isCalibrated) }
+    var calibrationTick by remember { mutableIntStateOf(0) }
+    val isCalibrated = remember(calibrationTick, currentRawOrientation) { steeringEngine.isCalibrated }
 
-    val processedSteering = remember(currentRawOrientation, isCalibrated) {
+    // Enforce lifecycle neutralization cleanly inside Compose state machine as well
+    LaunchedEffect(lifecyclePauseToken) {
+        if (lifecyclePauseToken > 0) {
+            brakeValue = 0.0f
+            gasValue = 0.0f
+            secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause)
+        }
+    }
+
+    fun dispatch(action: ControllerAction) {
+        secondaryState = ControllerStateMachine.reduce(secondaryState, action)
+    }
+
+    val processedSteering = remember(currentRawOrientation, isCalibrated, steeringEngine.settings) {
         steeringEngine.processOrientation(
             currentOrientation = currentRawOrientation,
             timestampMs = System.currentTimeMillis()
         )
     }
 
-    LaunchedEffect(processedSteering, brakeValue, gasValue, secondaryState) {
-        val state = ControllerState(
-            sessionId = "local-dev-session",
-            sequenceNumber = System.currentTimeMillis(),
-            timestampMs = System.currentTimeMillis(),
-            steering = processedSteering.normalizedSteering,
-            rawAngleDegrees = processedSteering.rawAngleDegrees,
-            accelerator = gasValue,
-            brake = brakeValue,
-            handbrake = secondaryState.eBrakeEngaged,
-            calibrationValid = processedSteering.isCalibrationValid,
-            sensorValid = true,
-            appActive = true
-        )
-        onStateUpdated(state)
-    }
-
-    val backgroundBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF14171E),
-            Color(0xFF0F1116),
-            Color(0xFF090A0D)
-        )
+    fun buildControllerState(): ControllerState = ControllerState(
+        sessionId = "local-wifi-session",
+        sequenceNumber = System.currentTimeMillis(),
+        timestampMs = System.currentTimeMillis(),
+        steering = processedSteering.normalizedSteering,
+        rawAngleDegrees = processedSteering.rawAngleDegrees,
+        accelerator = gasValue,
+        brake = brakeValue,
+        handbrake = secondaryState.eBrakeEngaged,
+        calibrationValid = processedSteering.isCalibrationValid,
+        sensorValid = true,
+        appActive = true
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(backgroundBrush)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // 1. TOP HEADER BAR (Clean, Non-Overlapping)
-        Row(
+    // Immediate emission on any control or steering change
+    LaunchedEffect(processedSteering, brakeValue, gasValue, secondaryState, isCalibrated) {
+        onStateUpdated(buildControllerState(), secondaryState)
+    }
+
+    // Periodic ~50 Hz state/heartbeat transmitter keeps macOS Watchdog alive during steady hold
+    val latestOrientation by rememberUpdatedState(currentRawOrientation)
+    val latestBrake by rememberUpdatedState(brakeValue)
+    val latestGas by rememberUpdatedState(gasValue)
+    val latestSecondary by rememberUpdatedState(secondaryState)
+    val latestCalibrated by rememberUpdatedState(isCalibrated)
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(20L)
+            val liveSteer = steeringEngine.processOrientation(
+                currentOrientation = latestOrientation,
+                timestampMs = System.currentTimeMillis()
+            )
+            val heartbeatState = ControllerState(
+                sessionId = "local-wifi-session",
+                sequenceNumber = System.currentTimeMillis(),
+                timestampMs = System.currentTimeMillis(),
+                steering = liveSteer.normalizedSteering,
+                rawAngleDegrees = liveSteer.rawAngleDegrees,
+                accelerator = latestGas,
+                brake = latestBrake,
+                handbrake = latestSecondary.eBrakeEngaged,
+                calibrationValid = latestCalibrated && liveSteer.isCalibrationValid,
+                sensorValid = true,
+                appActive = true
+            )
+            onStateUpdated(heartbeatState, latestSecondary)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // 1. Matte Charcoal Reference Grid Background (Full Edge-to-Edge)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(color = Color(0xFF17181B))
+
+            val gridStep = 22.dp.toPx()
+            val gridColor = Color(0xFF202226)
+            var x = 0f
+            while (x <= size.width) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1f
+                )
+                x += gridStep
+            }
+            var y = 0f
+            while (y <= size.height) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1f
+                )
+                y += gridStep
+            }
+
+            // Subtle dark perimeter vignette
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, Color(0x55090A0C)),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.maxDimension * 0.68f
+                )
+            )
+        }
+
+        // 2. Cutout-Safe Proportional Control Surface
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            // Connection & Mac Status
+            val w = maxWidth
+            val h = maxHeight
+            val s = min(w / 748.dp, h / 338.dp).coerceIn(0.80f, 1.28f)
+            val cx = w / 2f
+
+            // Compact Non-Intrusive Top-Center Telemetry & Settings Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF181B22))
-                    .border(1.dp, Color(0xFF282F3B), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .align(Alignment.TopCenter)
+                    .padding(top = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xCC111317))
+                    .border(1.dp, Color(0xFF262932), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (isConnectedToMac) Color(0xFF00E676) else Color(0xFFFF5252))
+                        .background(if (isConnectedToMac) Color(0xFF00E676) else Color(0xFFFFB300))
                 )
                 Text(
-                    text = if (isConnectedToMac) "CONNECTED ($latencyMs ms)" else "MAC SEARCHING...",
-                    color = Color(0xFFBAC5D4),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = if (isConnectedToMac) {
+                        "MAC READY ${latencyMs}ms"
+                    } else {
+                        "UDP -> $targetHost"
+                    },
+                    color = Color(0xFFA7B0BE),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
                 )
-            }
-
-            // Calibration Center Banner
-            CalibrationOverlay(
-                isCalibrated = isCalibrated,
-                onCalibrateClicked = {
-                    steeringEngine.calibrate(currentRawOrientation)
-                    isCalibrated = true
-                }
-            )
-
-            // Settings Gear
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1E222A))
-                    .border(1.dp, Color(0xFF2E3542), CircleShape)
-            ) {
-                IconButton(onClick = onOpenSettings) {
-                    Text(text = "⚙", color = Color(0xFFBAC5D4), fontSize = 15.sp)
-                }
-            }
-        }
-
-        // 2. MAIN COCKPIT CONTROLS ROW
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // LEFT ZONE: Analog Brake Pedal + D-Pad + Aux Toggles
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Analog Brake Pedal (Amendment 1.1)
-                AnalogPedalView(
-                    pedalType = PedalType.BRAKE,
-                    onValueChanged = { brakeValue = it }
-                )
-
-                // D-Pad and Aux vehicle toggles (Headlights, Camera, Left Turn)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    DPadControl(onDirectionChanged = {
-                        secondaryState = secondaryState.copy(dPadDirection = it)
-                    })
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RoundIconButton(
-                            iconSymbol = "💡",
-                            isActive = secondaryState.headlightsOn,
-                            onTapped = {
-                                secondaryState = secondaryState.copy(headlightsOn = !secondaryState.headlightsOn)
-                            }
-                        )
-                        RoundIconButton(
-                            iconSymbol = "📷",
-                            isActive = secondaryState.cameraViewToggle,
-                            onTapped = {
-                                secondaryState = secondaryState.copy(cameraViewToggle = !secondaryState.cameraViewToggle)
-                            }
-                        )
-                    }
-
-                    RoundIconButton(
-                        iconSymbol = "⬅",
-                        isActive = secondaryState.turnIndicatorLeft,
-                        onTapped = {
-                            secondaryState = secondaryState.copy(turnIndicatorLeft = !secondaryState.turnIndicatorLeft)
-                        }
+                if (!isCalibrated) {
+                    Text(
+                        text = "• TAP ↺ CENTER",
+                        color = Color(0xFFFFB300),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
-            }
-
-            // CENTER ZONE: Sports Steering Wheel & Fine Sensitivity Slider
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                SteeringWheelView(
-                    steeringAngleDegrees = processedSteering.rawAngleDegrees,
-                    normalizedSteering = processedSteering.normalizedSteering,
-                    isCalibrated = isCalibrated,
-                    onHornTapped = {
-                        secondaryState = secondaryState.copy(hornActive = !secondaryState.hornActive)
-                    }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(11.dp)
+                        .background(Color(0xFF2D313B))
                 )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Fine Sensitivity Slider Bar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Text(
+                    text = "⚙ CONFIG",
+                    color = Color(0xFFCED5E0),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF161A21))
-                        .border(1.dp, Color(0xFF262D38), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 10.dp, vertical = 2.dp)
-                ) {
-                    Text("SENSITIVITY", color = Color(0xFF7E8B9B), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                    var sens by remember { mutableFloatStateOf(steeringEngine.settings.sensitivity) }
-                    Slider(
-                        value = sens,
-                        onValueChange = {
-                            sens = it
-                            steeringEngine.settings = steeringEngine.settings.copy(sensitivity = it)
-                        },
-                        valueRange = 0.5f..2.0f,
-                        modifier = Modifier.width(120.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF00E5FF),
-                            activeTrackColor = Color(0xFF00B0FF),
-                            inactiveTrackColor = Color(0xFF282F3B)
-                        )
-                    )
-                    Text("${(sens * 100).toInt()}%", color = Color(0xFF00E5FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            // RIGHT ZONE: Secondary Controls (Turn Right, Gear P/R/N/D, E-Brake) + Analog Gas Pedal
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    RoundIconButton(
-                        iconSymbol = "➡",
-                        isActive = secondaryState.turnIndicatorRight,
-                        onTapped = {
-                            secondaryState = secondaryState.copy(turnIndicatorRight = !secondaryState.turnIndicatorRight)
-                        }
-                    )
-
-                    // Gear Selector (P, R, N, D)
-                    GearSelector(
-                        activeGear = secondaryState.gear,
-                        onGearSelected = { secondaryState = secondaryState.copy(gear = it) }
-                    )
-
-                    // E-Brake / Handbrake
-                    EBrakeControl(
-                        isEngaged = secondaryState.eBrakeEngaged,
-                        onToggle = {
-                            secondaryState = secondaryState.copy(eBrakeEngaged = !secondaryState.eBrakeEngaged)
-                        }
-                    )
-                }
-
-                // Analog Gas Pedal (Amendment 1.1)
-                AnalogPedalView(
-                    pedalType = PedalType.ACCELERATOR,
-                    onValueChanged = { gasValue = it }
+                        .clickable { onOpenSettings() }
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             }
+
+            // CENTER ANCHOR: 3-Spoke Steering Wheel + Horn
+            val wheelSize = 232.dp * s
+            SteeringWheelView(
+                steeringAngleDegrees = processedSteering.rawAngleDegrees,
+                isHornActive = secondaryState.hornActive,
+                onHornPress = { dispatch(ControllerAction.PressHorn) },
+                onHornRelease = { dispatch(ControllerAction.ReleaseHorn) },
+                wheelSize = wheelSize,
+                modifier = Modifier.offset(x = cx - wheelSize / 2f, y = 26.dp * s)
+            )
+
+            // CENTER BOTTOM: Trim Bar + Green Recalibrate Icon
+            val trimW = 190.dp * s
+            SteeringTrimBar(
+                normalizedSteering = processedSteering.normalizedSteering,
+                isCalibrated = isCalibrated,
+                onRecalibrate = {
+                    steeringEngine.calibrate(currentRawOrientation)
+                    calibrationTick += 1
+                },
+                modifier = Modifier.offset(x = cx - trimW / 2f, y = 272.dp * s)
+            )
+
+            // INNER RING: Paddles Hugging Wheel Left (-) & Right (+)
+            val paddleW = 38.dp * s
+            val paddleH = 122.dp * s
+            PaddleShifterView(
+                isPlusSide = false,
+                isActive = secondaryState.paddleMinusActive,
+                onPress = { dispatch(ControllerAction.PressPaddleMinus) },
+                onRelease = { dispatch(ControllerAction.ReleasePaddleMinus) },
+                modifier = Modifier
+                    .size(paddleW, paddleH)
+                    .offset(x = cx - (116.dp * s) - paddleW - (2.dp * s), y = 32.dp * s)
+            )
+            PaddleShifterView(
+                isPlusSide = true,
+                isActive = secondaryState.paddlePlusActive,
+                onPress = { dispatch(ControllerAction.PressPaddlePlus) },
+                onRelease = { dispatch(ControllerAction.ReleasePaddlePlus) },
+                modifier = Modifier
+                    .size(paddleW, paddleH)
+                    .offset(x = cx + (116.dp * s) + (2.dp * s), y = 32.dp * s)
+            )
+
+            if (showSecondaryControls) {
+                // TURN INDICATORS (Mutually Exclusive)
+                val turnSize = 56.dp * s
+                TurnIndicatorButton(
+                    isRightArrow = false,
+                    isActive = secondaryState.turnIndicatorLeft,
+                    onToggle = { dispatch(ControllerAction.ToggleLeftIndicator) },
+                    sizeDp = turnSize,
+                    modifier = Modifier.offset(x = cx - (234.dp * s), y = 8.dp * s)
+                )
+                TurnIndicatorButton(
+                    isRightArrow = true,
+                    isActive = secondaryState.turnIndicatorRight,
+                    onToggle = { dispatch(ControllerAction.ToggleRightIndicator) },
+                    sizeDp = turnSize,
+                    modifier = Modifier.offset(x = cx + (178.dp * s), y = 8.dp * s)
+                )
+
+                // LEFT TOP: Momentary D-Pad
+                val dPadSize = 78.dp * s
+                DPadControl(
+                    activeDirection = secondaryState.dPadDirection,
+                    onDirectionPress = { dir -> dispatch(ControllerAction.PressDPad(dir)) },
+                    onDirectionRelease = { dispatch(ControllerAction.ReleaseDPad) },
+                    sizeDp = dPadSize,
+                    modifier = Modifier.offset(x = cx - (356.dp * s), y = 14.dp * s)
+                )
+
+                // INNER LOWER-LEFT: 2x2 Aux Switch Matrix
+                val auxBtnSize = 48.dp * s
+                val auxGap = 8.dp * s
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(auxGap),
+                    modifier = Modifier.offset(x = cx - (262.dp * s), y = h - (122.dp * s))
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(auxGap)) {
+                        AuxSwitchButton(
+                            iconType = AuxIconType.HEADLIGHTS,
+                            isActive = secondaryState.headlightsOn,
+                            onToggle = { dispatch(ControllerAction.ToggleHeadlights) },
+                            isCircular = true,
+                            sizeDp = auxBtnSize
+                        )
+                        AuxSwitchButton(
+                            iconType = AuxIconType.CAMERA,
+                            isActive = secondaryState.cameraViewToggle,
+                            onToggle = { dispatch(ControllerAction.ToggleCamera) },
+                            isCircular = true,
+                            sizeDp = auxBtnSize
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(auxGap)) {
+                        AuxSwitchButton(
+                            iconType = AuxIconType.FRONT_DIFF_LOCK,
+                            isActive = secondaryState.frontDiffLock,
+                            onToggle = { dispatch(ControllerAction.ToggleFrontDiffLock) },
+                            isCircular = false,
+                            sizeDp = auxBtnSize
+                        )
+                        AuxSwitchButton(
+                            iconType = AuxIconType.REAR_DIFF_LOCK,
+                            isActive = secondaryState.rearDiffLock,
+                            onToggle = { dispatch(ControllerAction.ToggleRearDiffLock) },
+                            isCircular = false,
+                            sizeDp = auxBtnSize
+                        )
+                    }
+                }
+
+                // INNER UPPER-RIGHT: P | R | N | D Gear Selector Pod
+                GearSelector(
+                    activeGear = secondaryState.gear,
+                    onGearSelected = { gear -> dispatch(ControllerAction.SelectGear(gear)) },
+                    modifier = Modifier.offset(x = cx + (206.dp * s), y = 68.dp * s)
+                )
+
+                // INNER LOWER-RIGHT: E-Brake Handbrake Module
+                EBrakeControl(
+                    isEngaged = secondaryState.eBrakeEngaged,
+                    onToggle = { dispatch(ControllerAction.ToggleEBrake) },
+                    modifier = Modifier.offset(x = cx + (138.dp * s), y = h - (82.dp * s))
+                )
+            }
+
+            // FAR LEFT BOTTOM: Analog Brake Pedal (Amendment 1.1)
+            val pedalW = 86.dp * s
+            val pedalH = 204.dp * s
+            AnalogPedalView(
+                pedalType = PedalType.BRAKE,
+                pedalSettings = brakeSettings,
+                resetToken = lifecyclePauseToken,
+                onValueChanged = { brakeValue = it },
+                modifier = Modifier
+                    .size(pedalW, pedalH)
+                    .offset(x = cx - (362.dp * s), y = h - pedalH - (6.dp * s))
+            )
+
+            // FAR RIGHT BOTTOM: Analog Gas Pedal (Amendment 1.1)
+            AnalogPedalView(
+                pedalType = PedalType.ACCELERATOR,
+                pedalSettings = acceleratorSettings,
+                resetToken = lifecyclePauseToken,
+                onValueChanged = { gasValue = it },
+                modifier = Modifier
+                    .size(pedalW, pedalH)
+                    .offset(x = cx + (276.dp * s), y = h - pedalH - (6.dp * s))
+            )
         }
     }
 }

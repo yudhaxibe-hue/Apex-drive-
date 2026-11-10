@@ -35,3 +35,31 @@ ApexDrive transforms an Android smartphone (specifically Honor 200 5G) into a mo
 ### Consequences
 - Modular separation ensures core steering math and transport work independently of whether a virtual gamepad is active.
 - Safe-by-default behavior guarantees stuck inputs are prevented on disconnect.
+
+---
+
+## ADR-002: Controller Button State-Machine & Reference Cockpit UI Architecture
+
+### Status
+Accepted
+
+### Context
+During Milestone 4 UI audit against the user's reference dashboard, independent boolean toggles on UI composables allowed invalid concurrent indicator states (both Left and Right turn indicators active simultaneously), momentary controls (`D-Pad`, `Horn`) latched indefinitely, and secondary control mutations were not forwarded to `UdpSender.sendState`. Furthermore, Stitch MCP / Design Skills are not installed in this environment.
+
+### Decisions
+1. **Pure Finite-State-Machine Reducer (`ControllerStateMachine`)**: Replaced independent UI boolean mutations with typed `ControllerAction` events and `TurnIndicatorState` (`OFF | LEFT | RIGHT`) plus constructor invariant `require(!(turnIndicatorLeft && turnIndicatorRight))`, documented in [`docs/architecture/controller_state_machine.md`](docs/architecture/controller_state_machine.md).
+2. **Cutout-Safe Native Canvas Cockpit**: Rebuilt Jetpack Compose cockpit components visually matching the reference dashboard directly inside Honor 200's `WindowInsets.displayCutout` safe arena, inspected via real ADB screencaps.
+3. **Serialized UDP + `"ACK1"` Round-Trip + Randomized Session ID**: Added single-thread `UdpSender` dispatcher, per-session randomized `sessionId`, 50 Hz heartbeat ticker, and compact 12-byte macOS `"ACK1"` echo for genuine RTT connection status.
+
+## ADR-003: macOS Companion Architecture & Accessibility Permission Gate (M4)
+
+### Status
+Accepted
+
+### Context
+Milestone 4 requires native macOS Companion views, foreground application monitoring, JSON profiles, and safe Keyboard/Mouse input translation without faking virtual gamepad hardware.
+
+### Decisions
+1. **SwiftPM Modular Split (`ApexDriveCore` + `ApexDriveDesktop`) + App Bundle (`build_app.sh`)**: Keeps networking, session/watchdog state, foreground-app detection (`NSWorkspace`), profile store, and input adapters independently testable via `swift test` while producing a standalone `ApexDrive.app` (`com.apexdrive.Desktop`) compatible with macOS Accessibility TCC prompts.
+2. **Deterministic DispatchSource Watchdog**: Uses `DispatchSourceTimer` with synchronous lock-safe timeout neutralization (`releaseAllInputs`) rather than Main-thread `Timer` loops, eliminating async key-release latency.
+3. **Self-Focus Safety Suspension**: `InputRouter` automatically releases held keys when `ApexDrive` itself is frontmost or an unconfigured app is active, preventing accidental keystrokes inside configuration screens.

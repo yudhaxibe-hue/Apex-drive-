@@ -24,6 +24,10 @@ public struct ControllerPacket {
     public var isCalibrationValid: Bool { (flags & 0x02) != 0 }
     public var isSensorValid: Bool { (flags & 0x04) != 0 }
     public var isAppActive: Bool { (flags & 0x08) != 0 }
+    public var isPaddleMinusActive: Bool { (flags & 0x10) != 0 }
+    public var isPaddlePlusActive: Bool { (flags & 0x20) != 0 }
+    public var turnLeft: Bool { (aux & 0x04) != 0 }
+    public var turnRight: Bool { (aux & 0x08) != 0 }
 }
 
 public enum PacketCodecError: Error {
@@ -330,6 +334,24 @@ func runLiveReceiverHarness(port: UInt16 = 53535, durationSeconds: Int = 10) {
                 packetsReceived += 1
                 lastSeq = packet.sequence
 
+                // Echo 12-byte ACK1 ("ACK1" + timestampMs) so Honor 200 measures RTT & shows MAC READY
+                var ack = Data(count: 12)
+                ack.withUnsafeMutableBytes { buf in
+                    if let base = buf.baseAddress {
+                        base.storeBytes(of: UInt32(0x41434B31).bigEndian, toByteOffset: 0, as: UInt32.self)
+                        base.storeBytes(of: packet.timestampMs.bigEndian, toByteOffset: 4, as: UInt64.self)
+                    }
+                }
+                ack.withUnsafeBytes { ackPtr in
+                    if let base = ackPtr.baseAddress {
+                        _ = withUnsafePointer(to: &clientAddr) {
+                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                                sendto(fd, base, ack.count, 0, $0, clientLen)
+                            }
+                        }
+                    }
+                }
+
                 let clientIp = String(cString: inet_ntoa(clientAddr.sin_addr))
 
                 // Build Visual ASCII Steering Wheel Bar
@@ -343,8 +365,9 @@ func runLiveReceiverHarness(port: UInt16 = 53535, durationSeconds: Int = 10) {
                 let steerBar = String(barChars)
 
                 let gearStr = ["P", "R", "N", "D"][Int(packet.gear % 4)]
+                let turnStr: String = (packet.turnLeft && packet.turnRight) ? "INVALID_BOTH" : (packet.turnLeft ? "LEFT" : (packet.turnRight ? "RIGHT" : "OFF"))
 
-                print(String(format: "[PKT #%5llu | %@] Angle:%+6.1f° [%@] Steer:%+5.2f | GAS:%3.0f%% | BRK:%3.0f%% | GEAR:%@ | E-BRK:%@",
+                print(String(format: "[PKT #%5llu | %@] Angle:%+6.1f° [%@] Steer:%+5.2f | GAS:%3.0f%% | BRK:%3.0f%% | GEAR:%@ | E-BRK:%@ | TURN:%@",
                              packet.sequence,
                              clientIp,
                              packet.rawAngle,
@@ -353,7 +376,8 @@ func runLiveReceiverHarness(port: UInt16 = 53535, durationSeconds: Int = 10) {
                              packet.accelerator * 100.0,
                              packet.brake * 100.0,
                              gearStr,
-                             packet.isHandbrakeEngaged ? "LOCKED" : "OFF"))
+                             packet.isHandbrakeEngaged ? "LOCKED" : "OFF",
+                             turnStr))
             }
         }
     }

@@ -1,27 +1,35 @@
 import Foundation
 
-public struct SessionMetrics {
+public struct SessionMetrics: Sendable {
     public var totalPacketsReceived: UInt64 = 0
     public var droppedPackets: UInt64 = 0
     public var outOfOrderPackets: UInt64 = 0
+    public var rejectedInvalidPackets: UInt64 = 0
+    public var wrongSessionPackets: UInt64 = 0
     public var currentPacketRateHz: Double = 0.0
     public var lastLatencyMs: Double = 0.0
+    public var sourceAddress: String = ""
+
+    public init() {}
 }
 
 public protocol SessionManagerDelegate: AnyObject {
-    func sessionDidReceiveState(_ packet: ControllerPacket)
-    func sessionDidNeutralizeInputs()
+    func sessionDidReceiveState(_ packet: ControllerPacket, metrics: SessionMetrics, sourceAddress: String)
+    func sessionDidNeutralizeInputs(reason: String)
 }
 
-public final class SessionManager: WatchdogTimerDelegate {
+public final class SessionManager: WatchdogTimerDelegate, @unchecked Sendable {
     public private(set) var activeSessionId: UInt64?
     public private(set) var lastSequence: UInt64 = 0
     public private(set) var metrics = SessionMetrics()
+    public private(set) var isWatchdogStale: Bool = false
     public weak var delegate: SessionManagerDelegate?
 
-    private let watchdog: WatchdogTimer
+    public let watchdog: WatchdogTimer
+    private let queue = DispatchQueue(label: "com.apexdrive.sessionmanager", qos: .userInteractive)
     private var packetCountInInterval: UInt64 = 0
     private var lastRateCalcTime = Date()
+    private var lastPacketArrivalTime: Date?
 
     public init(watchdogTimeoutSeconds: TimeInterval = 0.200) {
         self.watchdog = WatchdogTimer(timeoutSeconds: watchdogTimeoutSeconds)
@@ -34,24 +42,59 @@ public final class SessionManager: WatchdogTimerDelegate {
 
     public func stop() {
         watchdog.stop()
-        activeSessionId = nil
-        lastSequence = 0
+        queue.sync {
+            activeSessionId = nil
+            lastSequence = 0
+            isWatchdogStale = false
+            metrics = SessionMetrics()
+            packetCountInInterval = 0
+            lastPacketArrivalTime = nil
+        }
     }
 
-    public func processIncomingData(_ data: Data) {
+    /// Explicitly allows pairing/reconnecting from a fresh Android session (Section 6.3).
+    public func resetSession() {
+        queue.sync {
+            activeSessionId = nil
+            lastSequence = 0
+            isWatchdogStale = false
+            packetCountInInterval = 0
+            lastPacketArrivalTime = nil
+        }
+        delegate?.sessionDidNeutralizeInputs(reason: "Session reset requested")
+    }
+
+    public func processIncomingData(_ data: Data, from sourceAddress: String = "unknown") {
+        queue.async {
+            self.processIncomingLocked(data, from: sourceAddress)
+        }
+    }
+
+    /// Synchronous entry point useful for deterministic unit testing.
+    public func processIncomingDataSync(_ data: Data, from sourceAddress: String = "127.0.0.1") {
+        queue.sync {
+            self.processIncomingLocked(data, from: sourceAddress)
+        }
+    }
+
+    private func processIncomingLocked(_ data: Data, from sourceAddress: String) {
         do {
             let packet = try PacketCodec.decode(data)
 
-            // Session check
-            if activeSessionId == nil {
-                activeSessionId = packet.sessionId
+            // Reject another sender's active session while current stream is live & fresh;
+            // allow clean handoff if watchdog already timed out and neutralized previous session.
+            if activeSessionId == nil || isWatchdogStale {
+                if activeSessionId != packet.sessionId {
+                    activeSessionId = packet.sessionId
+                    lastSequence = 0
+                }
             } else if activeSessionId != packet.sessionId {
-                // Ignore packets from stale session
+                metrics.wrongSessionPackets += 1
                 return
             }
 
-            // Sequence check
-            if packet.sequence <= lastSequence && lastSequence > 0 {
+            // Sequence check (allow sequence==1 reset only across new session)
+            if lastSequence > 0 && packet.sequence <= lastSequence {
                 metrics.outOfOrderPackets += 1
                 return
             }
@@ -60,34 +103,47 @@ public final class SessionManager: WatchdogTimerDelegate {
                 metrics.droppedPackets += (packet.sequence - lastSequence - 1)
             }
 
+            let now = Date()
+            if let prev = lastPacketArrivalTime {
+                let interArrivalMs = now.timeIntervalSince(prev) * 1000.0
+                metrics.lastLatencyMs = interArrivalMs
+            }
+            lastPacketArrivalTime = now
+
             lastSequence = packet.sequence
             metrics.totalPacketsReceived += 1
+            metrics.sourceAddress = sourceAddress
+            isWatchdogStale = false
             packetCountInInterval += 1
 
-            // Feed watchdog
             watchdog.feed()
 
-            // Update Hz metrics periodically
-            let now = Date()
             let elapsed = now.timeIntervalSince(lastRateCalcTime)
-            if elapsed >= 1.0 {
+            if elapsed >= 0.5 {
                 metrics.currentPacketRateHz = Double(packetCountInInterval) / elapsed
                 packetCountInInterval = 0
                 lastRateCalcTime = now
             }
 
-            delegate?.sessionDidReceiveState(packet)
+            let snapshot = metrics
+            delegate?.sessionDidReceiveState(packet, metrics: snapshot, sourceAddress: sourceAddress)
         } catch {
-            // Malformed packet dropped
+            metrics.rejectedInvalidPackets += 1
         }
     }
 
     // MARK: - WatchdogTimerDelegate
     public func watchdogDidExpire() {
-        delegate?.sessionDidNeutralizeInputs()
+        queue.sync {
+            self.isWatchdogStale = true
+            self.metrics.currentPacketRateHz = 0.0
+        }
+        delegate?.sessionDidNeutralizeInputs(reason: "Watchdog timeout (> \(Int(watchdog.timeoutSeconds * 1000)) ms)")
     }
 
     public func watchdogDidRecover() {
-        // Telemetry restored
+        queue.async {
+            self.isWatchdogStale = false
+        }
     }
 }

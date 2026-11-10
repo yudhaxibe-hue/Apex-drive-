@@ -1,8 +1,11 @@
 package com.apexdrive.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,34 +16,62 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apexdrive.core.model.PedalCurveType
+import com.apexdrive.core.model.PedalSettings
 import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SteeringSettings
+import com.apexdrive.core.transport.ConnectionTelemetry
 
 @Composable
 fun SteeringSettingsScreen(
     currentSettings: SteeringSettings,
-    onSaveSettings: (SteeringSettings) -> Unit,
+    acceleratorSettings: PedalSettings,
+    brakeSettings: PedalSettings,
+    showSecondaryControls: Boolean,
+    telemetry: ConnectionTelemetry,
+    onCalibrateNow: () -> Unit,
+    onSaveAll: (
+        steeringSettings: SteeringSettings,
+        accelSettings: PedalSettings,
+        brakeSettings: PedalSettings,
+        showSecondary: Boolean,
+        targetHost: String,
+        targetPort: Int
+    ) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var hostInput by remember { mutableStateOf(telemetry.targetHost) }
+    var portInput by remember { mutableStateOf(telemetry.targetPort.toString()) }
+
+    var sensitivity by remember { mutableFloatStateOf(currentSettings.sensitivity) }
     var maxAngle by remember { mutableFloatStateOf(currentSettings.maxAngleDegrees) }
     var deadZone by remember { mutableFloatStateOf(currentSettings.deadZoneFraction) }
     var curveType by remember { mutableStateOf(currentSettings.responseCurve) }
     var smoothingMs by remember { mutableFloatStateOf(currentSettings.smoothingTimeConstantSeconds * 1000f) }
 
+    var accelSens by remember { mutableFloatStateOf(acceleratorSettings.sensitivity) }
+    var accelCurve by remember { mutableStateOf(acceleratorSettings.responseCurve) }
+    var brakeSens by remember { mutableFloatStateOf(brakeSettings.sensitivity) }
+    var brakeCurve by remember { mutableStateOf(brakeSettings.responseCurve) }
+
+    var showSecondary by remember { mutableStateOf(showSecondaryControls) }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xDD0B0D11))
+            .background(Color(0xE60B0D11))
+            .padding(vertical = 12.dp, horizontal = 24.dp)
     ) {
         Column(
             modifier = Modifier
-                .width(440.dp)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF171A21))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .background(Color(0xFF17191E))
+                .border(1.dp, Color(0xFF2B2F39), RoundedCornerShape(12.dp))
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -48,115 +79,248 @@ fun SteeringSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "STEERING & PEDAL CALIBRATION",
+                    text = "APEXDRIVE COCKPIT & CONNECTION",
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
                 TextButton(onClick = onDismiss) {
-                    Text("✕ Close", color = Color(0xFF90A4AE))
+                    Text("✕ Close", color = Color(0xFF90A4AE), fontSize = 12.sp)
                 }
             }
 
-            // Max Lock Angle
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Max Steering Lock Angle", color = Color(0xFFCFD8DC), fontSize = 12.sp)
-                    Text("${maxAngle.toInt()}°", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = maxAngle,
-                    onValueChange = { maxAngle = it },
-                    valueRange = 25f..90f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00E5FF), activeTrackColor = Color(0xFF00B0FF))
-                )
-            }
-
-            // Dead Zone
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Center Dead Zone", color = Color(0xFFCFD8DC), fontSize = 12.sp)
-                    Text("${(deadZone * 100).toInt()}%", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = deadZone,
-                    onValueChange = { deadZone = it },
-                    valueRange = 0.0f..0.20f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00E5FF), activeTrackColor = Color(0xFF00B0FF))
-                )
-            }
-
-            // Response Curve Type
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Response Curve", color = Color(0xFFCFD8DC), fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { curveType = ResponseCurveType.LINEAR },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (curveType == ResponseCurveType.LINEAR) Color(0xFF00E5FF) else Color(0xFF262C36)
-                        ),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text("Linear", color = if (curveType == ResponseCurveType.LINEAR) Color.Black else Color.White, fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { curveType = ResponseCurveType.PROGRESSIVE },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (curveType == ResponseCurveType.PROGRESSIVE) Color(0xFF00E5FF) else Color(0xFF262C36)
-                        ),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text("Progressive", color = if (curveType == ResponseCurveType.PROGRESSIVE) Color.Black else Color.White, fontSize = 11.sp)
-                    }
-                }
-            }
-
-            // Smoothing filter
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                // Connection Section
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF111317))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Low-Pass Smoothing Constant", color = Color(0xFFCFD8DC), fontSize = 12.sp)
-                    Text("${smoothingMs.toInt()} ms", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = smoothingMs,
-                    onValueChange = { smoothingMs = it },
-                    valueRange = 5f..100f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00E5FF), activeTrackColor = Color(0xFF00B0FF))
-                )
-            }
-
-            Button(
-                onClick = {
-                    onSaveSettings(
-                        currentSettings.copy(
-                            maxAngleDegrees = maxAngle,
-                            deadZoneFraction = deadZone,
-                            responseCurve = curveType,
-                            smoothingTimeConstantSeconds = smoothingMs / 1000f
-                        )
+                    Text(
+                        text = "MAC COMPANION WI-FI UDP (${if (telemetry.isConnected) "CONNECTED ${telemetry.rttMs}ms" else "LISTENING / WAITING"} • TX: ${telemetry.packetsSent})",
+                        color = if (telemetry.isConnected) Color(0xFF00E676) else Color(0xFFFFB300),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
                     )
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
-                shape = RoundedCornerShape(6.dp)
-            ) {
-                Text("Save & Apply Settings", color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = hostInput,
+                            onValueChange = { hostInput = it },
+                            label = { Text("Mac IPv4", fontSize = 10.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color(0xFFD0D6E0),
+                                focusedBorderColor = Color(0xFF00E5FF),
+                                unfocusedBorderColor = Color(0xFF2F3440)
+                            ),
+                            modifier = Modifier.weight(2f)
+                        )
+                        OutlinedTextField(
+                            value = portInput,
+                            onValueChange = { portInput = it.filter { c -> c.isDigit() } },
+                            label = { Text("UDP Port", fontSize = 10.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color(0xFFD0D6E0),
+                                focusedBorderColor = Color(0xFF00E5FF),
+                                unfocusedBorderColor = Color(0xFF2F3440)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Steering Section
+                SliderRow("Steering Sensitivity", "${(sensitivity * 100).toInt()}%", sensitivity, 0.5f..2.0f) {
+                    sensitivity = it
+                }
+                SliderRow("Max Lock Angle", "${maxAngle.toInt()}°", maxAngle, 25f..90f) {
+                    maxAngle = it
+                }
+                SliderRow("Center Dead Zone", "${(deadZone * 100).toInt()}%", deadZone, 0.0f..0.20f) {
+                    deadZone = it
+                }
+                SliderRow("Low-Pass Smoothing", "${smoothingMs.toInt()} ms", smoothingMs, 5f..100f) {
+                    smoothingMs = it
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Steering Curve", color = Color(0xFFCFD8DC), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CurveChip("Linear", curveType == ResponseCurveType.LINEAR) {
+                            curveType = ResponseCurveType.LINEAR
+                        }
+                        CurveChip("Progressive", curveType == ResponseCurveType.PROGRESSIVE) {
+                            curveType = ResponseCurveType.PROGRESSIVE
+                        }
+                    }
+                }
+
+                // Independent Pedals (Amendment 1.1 Section C)
+                SliderRow("Accelerator Sensitivity", "${(accelSens * 100).toInt()}%", accelSens, 0.5f..1.5f) {
+                    accelSens = it
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Accelerator Curve", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CurveChip("Linear", accelCurve == PedalCurveType.LINEAR) {
+                            accelCurve = PedalCurveType.LINEAR
+                        }
+                        CurveChip("Progressive", accelCurve == PedalCurveType.PROGRESSIVE) {
+                            accelCurve = PedalCurveType.PROGRESSIVE
+                        }
+                    }
+                }
+
+                SliderRow("Brake Sensitivity", "${(brakeSens * 100).toInt()}%", brakeSens, 0.5f..1.5f) {
+                    brakeSens = it
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Brake Curve", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CurveChip("Linear", brakeCurve == PedalCurveType.LINEAR) {
+                            brakeCurve = PedalCurveType.LINEAR
+                        }
+                        CurveChip("Progressive", brakeCurve == PedalCurveType.PROGRESSIVE) {
+                            brakeCurve = PedalCurveType.PROGRESSIVE
+                        }
+                    }
+                }
+
+                // Dashboard Layout Option (Amendment 1.1)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show Secondary Vehicle Controls (Turn/PRND/Aux)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                    Switch(
+                        checked = showSecondary,
+                        onCheckedChange = { showSecondary = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onCalibrateNow,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("↺ Calibrate Centre", color = Color(0xFF00E676), fontSize = 12.sp)
+                }
+                Button(
+                    onClick = {
+                        val parsedPort = portInput.toIntOrNull()?.coerceIn(1024, 65535) ?: 53535
+                        onSaveAll(
+                            currentSettings.copy(
+                                sensitivity = sensitivity,
+                                maxAngleDegrees = maxAngle,
+                                deadZoneFraction = deadZone,
+                                responseCurve = curveType,
+                                smoothingTimeConstantSeconds = smoothingMs / 1000f
+                            ),
+                            acceleratorSettings.copy(
+                                sensitivity = accelSens,
+                                responseCurve = accelCurve
+                            ),
+                            brakeSettings.copy(
+                                sensitivity = brakeSens,
+                                responseCurve = brakeCurve
+                            ),
+                            showSecondary,
+                            hostInput.trim().ifEmpty { telemetry.targetHost },
+                            parsedPort
+                        )
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1.3f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("Save & Apply", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = Color(0xFFCFD8DC), fontSize = 11.sp)
+            Text(valueText, color = Color(0xFF00E5FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFF00E5FF),
+                activeTrackColor = Color(0xFF00B0FF),
+                inactiveTrackColor = Color(0xFF282D37)
+            )
+        )
+    }
+}
+
+@Composable
+private fun CurveChip(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) Color(0xFF00E5FF) else Color(0xFF252A33)
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.height(28.dp)
+    ) {
+        Text(
+            text = title,
+            color = if (selected) Color.Black else Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

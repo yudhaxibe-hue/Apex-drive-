@@ -43,6 +43,8 @@ object PacketCodec {
         if (controllerState.calibrationValid) flags = flags or 0x02
         if (controllerState.sensorValid) flags = flags or 0x04
         if (controllerState.appActive) flags = flags or 0x08
+        if (secondaryState.paddleMinusActive) flags = flags or 0x10
+        if (secondaryState.paddlePlusActive) flags = flags or 0x20
         buffer.put(flags.toByte())
 
         val gearByte = when (secondaryState.gear) {
@@ -68,6 +70,8 @@ object PacketCodec {
         if (secondaryState.turnIndicatorLeft) aux = aux or 0x04
         if (secondaryState.turnIndicatorRight) aux = aux or 0x08
         if (secondaryState.hornActive) aux = aux or 0x10
+        if (secondaryState.frontDiffLock) aux = aux or 0x20
+        if (secondaryState.rearDiffLock) aux = aux or 0x40
         buffer.put(aux.toByte())
 
         // Calculate CRC32 over the first 52 bytes

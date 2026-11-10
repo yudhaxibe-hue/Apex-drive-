@@ -1,6 +1,12 @@
 import Foundation
 
-public struct ControllerPacket {
+public enum TurnIndicatorState: String, Sendable {
+    case off = "OFF"
+    case left = "LEFT"
+    case right = "RIGHT"
+}
+
+public struct ControllerPacket: Sendable {
     public let magic: UInt32
     public let version: UInt8
     public let packetType: UInt8
@@ -21,9 +27,52 @@ public struct ControllerPacket {
     public var isCalibrationValid: Bool { (flags & 0x02) != 0 }
     public var isSensorValid: Bool { (flags & 0x04) != 0 }
     public var isAppActive: Bool { (flags & 0x08) != 0 }
+    public var isPaddleMinusActive: Bool { (flags & 0x10) != 0 }
+    public var isPaddlePlusActive: Bool { (flags & 0x20) != 0 }
+
+    public var gearLabel: String {
+        switch gear {
+        case 0: return "P"
+        case 1: return "R"
+        case 2: return "N"
+        case 3: return "D"
+        default: return "?"
+        }
+    }
+
+    public var dPadLabel: String {
+        switch dPad {
+        case 1: return "UP"
+        case 2: return "DOWN"
+        case 3: return "LEFT"
+        case 4: return "RIGHT"
+        default: return "NONE"
+        }
+    }
+
+    public var headlightsOn: Bool { (aux & 0x01) != 0 }
+    public var cameraViewToggle: Bool { (aux & 0x02) != 0 }
+    public var rawTurnIndicatorLeft: Bool { (aux & 0x04) != 0 }
+    public var rawTurnIndicatorRight: Bool { (aux & 0x08) != 0 }
+    public var hornActive: Bool { (aux & 0x10) != 0 }
+    public var frontDiffLock: Bool { (aux & 0x20) != 0 }
+    public var rearDiffLock: Bool { (aux & 0x40) != 0 }
+
+    /// Fail-closed mutual exclusion defense on receiver: if a buggy client sends both bits, treat as OFF.
+    public var turnIndicatorState: TurnIndicatorState {
+        if rawTurnIndicatorLeft && rawTurnIndicatorRight {
+            return .off
+        } else if rawTurnIndicatorLeft {
+            return .left
+        } else if rawTurnIndicatorRight {
+            return .right
+        } else {
+            return .off
+        }
+    }
 }
 
-public enum PacketCodecError: Error {
+public enum PacketCodecError: Error, Equatable {
     case invalidLength(Int)
     case invalidMagic(UInt32)
     case unsupportedVersion(UInt8)
@@ -32,8 +81,63 @@ public enum PacketCodecError: Error {
 
 public final class PacketCodec {
     public static let magic: UInt32 = 0x41504558 // "APEX"
+    public static let ackMagic: UInt32 = 0x41434B31 // "ACK1"
     public static let currentVersion: UInt8 = 1
     public static let packetLength: Int = 56
+    public static let ackPacketLength: Int = 12
+
+    public static func encode(
+        sessionId: UInt64,
+        sequence: UInt64,
+        timestampMs: UInt64,
+        steering: Float,
+        rawAngle: Float,
+        accelerator: Float,
+        brake: Float,
+        flags: UInt8 = 0x0E,
+        gear: UInt8 = 0,
+        dPad: UInt8 = 0,
+        aux: UInt8 = 0
+    ) -> Data {
+        var data = Data(count: packetLength)
+        data.withUnsafeMutableBytes { (rawBuffer: UnsafeMutableRawBufferPointer) in
+            guard let baseAddress = rawBuffer.baseAddress else { return }
+
+            baseAddress.storeBytes(of: magic.bigEndian, toByteOffset: 0, as: UInt32.self)
+            baseAddress.storeBytes(of: currentVersion, toByteOffset: 4, as: UInt8.self)
+            baseAddress.storeBytes(of: UInt8(1), toByteOffset: 5, as: UInt8.self)
+            baseAddress.storeBytes(of: UInt16(0).bigEndian, toByteOffset: 6, as: UInt16.self)
+
+            baseAddress.storeBytes(of: sessionId.bigEndian, toByteOffset: 8, as: UInt64.self)
+            baseAddress.storeBytes(of: sequence.bigEndian, toByteOffset: 16, as: UInt64.self)
+            baseAddress.storeBytes(of: timestampMs.bigEndian, toByteOffset: 24, as: UInt64.self)
+
+            baseAddress.storeBytes(of: steering.bitPattern.bigEndian, toByteOffset: 32, as: UInt32.self)
+            baseAddress.storeBytes(of: rawAngle.bitPattern.bigEndian, toByteOffset: 36, as: UInt32.self)
+            baseAddress.storeBytes(of: accelerator.bitPattern.bigEndian, toByteOffset: 40, as: UInt32.self)
+            baseAddress.storeBytes(of: brake.bitPattern.bigEndian, toByteOffset: 44, as: UInt32.self)
+
+            baseAddress.storeBytes(of: flags, toByteOffset: 48, as: UInt8.self)
+            baseAddress.storeBytes(of: gear, toByteOffset: 49, as: UInt8.self)
+            baseAddress.storeBytes(of: dPad, toByteOffset: 50, as: UInt8.self)
+            baseAddress.storeBytes(of: aux, toByteOffset: 51, as: UInt8.self)
+
+            // Separate Data copy of first 52 bytes prevents Swift 6 overlapping-access violation
+            let computedCrc = crc32Checksum(Data(bytes: baseAddress, count: 52))
+            baseAddress.storeBytes(of: computedCrc.bigEndian, toByteOffset: 52, as: UInt32.self)
+        }
+        return data
+    }
+
+    public static func encodeAck(timestampMs: UInt64) -> Data {
+        var data = Data(count: ackPacketLength)
+        data.withUnsafeMutableBytes { (rawBuffer: UnsafeMutableRawBufferPointer) in
+            guard let baseAddress = rawBuffer.baseAddress else { return }
+            baseAddress.storeBytes(of: ackMagic.bigEndian, toByteOffset: 0, as: UInt32.self)
+            baseAddress.storeBytes(of: timestampMs.bigEndian, toByteOffset: 4, as: UInt64.self)
+        }
+        return data
+    }
 
     public static func decode(_ data: Data) throws -> ControllerPacket {
         guard data.count == packetLength else {
@@ -45,21 +149,18 @@ public final class PacketCodec {
                 throw PacketCodecError.invalidLength(0)
             }
 
-            // 1. Verify Magic
             let magic = baseAddress.load(fromByteOffset: 0, as: UInt32.self).bigEndian
             guard magic == PacketCodec.magic else {
                 throw PacketCodecError.invalidMagic(magic)
             }
 
-            // 2. Verify Version
             let version = baseAddress.load(fromByteOffset: 4, as: UInt8.self)
             guard version == PacketCodec.currentVersion else {
                 throw PacketCodecError.unsupportedVersion(version)
             }
 
-            // 3. Verify CRC32 Checksum over first 52 bytes
             let receivedChecksum = baseAddress.load(fromByteOffset: 52, as: UInt32.self).bigEndian
-            let computedChecksum = crc32Checksum(data.subdata(in: 0..<52))
+            let computedChecksum = crc32Checksum(Data(bytes: baseAddress, count: 52))
             guard receivedChecksum == computedChecksum else {
                 throw PacketCodecError.checksumMismatch(expected: receivedChecksum, actual: computedChecksum)
             }
@@ -91,10 +192,10 @@ public final class PacketCodec {
                 sessionId: sessionId,
                 sequence: sequence,
                 timestampMs: timestampMs,
-                steering: max(-1.0, min(steering, 1.0)),
-                rawAngle: rawAngle,
-                accelerator: max(0.0, min(accelerator, 1.0)),
-                brake: max(0.0, min(brake, 1.0)),
+                steering: max(-1.0, min(steering.isFinite ? steering : 0.0, 1.0)),
+                rawAngle: rawAngle.isFinite ? rawAngle : 0.0,
+                accelerator: max(0.0, min(accelerator.isFinite ? accelerator : 0.0, 1.0)),
+                brake: max(0.0, min(brake.isFinite ? brake : 0.0, 1.0)),
                 flags: flags,
                 gear: gear,
                 dPad: dPad,

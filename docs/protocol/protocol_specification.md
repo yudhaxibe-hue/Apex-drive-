@@ -1,11 +1,12 @@
 # ApexDrive Binary Wireless Protocol Specification (Version 1.0)
 
 ## 1. Transport Overview
-- **Primary Data Channel**: UDP on port `53535` for ultra-low latency controller-state telemetry (~60 to 120 Hz).
-- **Packet Size**: Exactly 52 bytes per packet.
+- **Primary Data Channel**: UDP on port `53535` for ultra-low latency controller-state telemetry (~50 to 120 Hz).
+- **Packet Size**: Exactly **56 bytes** per state packet (52-byte payload + 4-byte CRC32).
+- **Reverse Telemetry Ack**: 12-byte `"ACK1"` (`0x41434B31`) + echoed `uint64 timestampMs` sent by macOS Companion on valid packet verification for live phone RTT measurement.
 - **Byte Order**: Big-Endian (Network Byte Order).
 
-## 2. Binary Packet Layout (52 Bytes)
+## 2. Binary Packet Layout (56 Bytes)
 
 | Offset | Field | Type | Description |
 |---|---|---|---|
@@ -20,10 +21,10 @@
 | `36..39` | `rawAngle` | `float32` | Physical rotation twist angle in degrees |
 | `40..43` | `accelerator`| `float32` | Normalized analog gas pedal in `[0.0, 1.0]` |
 | `44..47` | `brake` | `float32` | Normalized analog brake pedal in `[0.0, 1.0]` |
-| `48` | `flags` | `uint8` | Bit 0: Handbrake, Bit 1: Calibrated, Bit 2: Sensor Valid, Bit 3: App Active |
+| `48` | `flags` | `uint8` | Bit 0: Handbrake, Bit 1: Calibrated, Bit 2: Sensor Valid, Bit 3: App Active, Bit 4: Paddle (-), Bit 5: Paddle (+) |
 | `49` | `gear` | `uint8` | 0: Park, 1: Reverse, 2: Neutral, 3: Drive |
 | `50` | `dPad` | `uint8` | 0: None, 1: Up, 2: Down, 3: Left, 4: Right |
-| `51` | `aux` | `uint8` | Bit 0: Headlights, Bit 1: Camera, Bit 2: Left Turn, Bit 3: Right Turn, Bit 4: Horn |
+| `51` | `aux` | `uint8` | Bit 0: Headlights, Bit 1: Camera, Bit 2: Left Turn*, Bit 3: Right Turn*, Bit 4: Horn, Bit 5: Front Diff Lock, Bit 6: Rear Diff Lock (*Mutually exclusive; both active simultaneously is invalid) |
 | `52..55` | `checksum` | `uint32` | CRC32 checksum over bytes `0..51` |
 
 Total Packet Length: **56 bytes** (including 4-byte CRC32).

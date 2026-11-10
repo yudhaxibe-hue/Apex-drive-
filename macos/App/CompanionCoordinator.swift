@@ -1,0 +1,304 @@
+import Foundation
+import Combine
+import Darwin
+import ApexDriveCore
+
+public struct LiveControllerSnapshot: Sendable {
+    public var steering: Float = 0.0
+    public var rawAngle: Float = 0.0
+    public var accelerator: Float = 0.0
+    public var brake: Float = 0.0
+    public var handbrake: Bool = false
+    public var calibrationValid: Bool = false
+    public var gearLabel: String = "P"
+    public var dPadLabel: String = "NONE"
+    public var turnIndicator: TurnIndicatorState = .off
+    public var headlightsOn: Bool = false
+    public var cameraViewToggle: Bool = false
+    public var hornActive: Bool = false
+    public var frontDiffLock: Bool = false
+    public var rearDiffLock: Bool = false
+    public var paddleMinusActive: Bool = false
+    public var paddlePlusActive: Bool = false
+
+    public init() {}
+
+    public init(packet: ControllerPacket) {
+        self.steering = packet.steering
+        self.rawAngle = packet.rawAngle
+        self.accelerator = packet.accelerator
+        self.brake = packet.brake
+        self.handbrake = packet.isHandbrakeEngaged
+        self.calibrationValid = packet.isCalibrationValid
+        self.gearLabel = packet.gearLabel
+        self.dPadLabel = packet.dPadLabel
+        self.turnIndicator = packet.turnIndicatorState
+        self.headlightsOn = packet.headlightsOn
+        self.cameraViewToggle = packet.cameraViewToggle
+        self.hornActive = packet.hornActive
+        self.frontDiffLock = packet.frontDiffLock
+        self.rearDiffLock = packet.rearDiffLock
+        self.paddleMinusActive = packet.isPaddleMinusActive
+        self.paddlePlusActive = packet.isPaddlePlusActive
+    }
+}
+
+@MainActor
+public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, SessionManagerDelegate {
+    @Published public private(set) var isListening: Bool = false
+    @Published public private(set) var isPhoneConnected: Bool = false
+    @Published public private(set) var phoneIpAddress: String = "Not connected"
+    @Published public private(set) var liveSnapshot = LiveControllerSnapshot()
+    @Published public private(set) var metrics = SessionMetrics()
+    @Published public private(set) var foregroundApp: ForegroundAppInfo = .none
+    @Published public private(set) var activeProfile: GameProfile?
+    @Published public private(set) var routingStatus: RoutingStatus = .idle
+    @Published public private(set) var adapterAvailability: AdapterAvailability = .ready
+    @Published public private(set) var virtualGamepadAvailability: AdapterAvailability = .blocked(reason: "M5 Pending")
+    @Published public private(set) var isAccessibilityGranted: Bool = false
+    @Published public private(set) var isEmergencyDisabled: Bool = false
+    @Published public private(set) var profiles: [GameProfile] = []
+    @Published public private(set) var logs: [DiagnosticLogEntry] = []
+    @Published public private(set) var localIpAddresses: [String] = []
+    @Published public private(set) var heldKeySummary: String = "Idle"
+    @Published public var manualProfileOverrideId: String? {
+        didSet {
+            router.manualProfileOverrideId = manualProfileOverrideId
+            refreshRoutingPreview()
+        }
+    }
+
+    public let port: UInt16 = 53535
+    private let receiver: UdpReceiver
+    private let sessionManager: SessionManager
+    private let foregroundDetector: WorkspaceForegroundAppDetector
+    private let profileStore: ProfileStore
+    private let keyboardAdapter: KeyboardMouseAdapter
+    private let virtualGamepadAdapter: VirtualGamepadAdapter
+    private let diagnostics: DiagnosticsRecorder
+    private let router: InputRouter
+    private var permissionTimer: Timer?
+
+    public init() {
+        self.receiver = UdpReceiver(port: 53535)
+        self.sessionManager = SessionManager(watchdogTimeoutSeconds: 0.200)
+        self.foregroundDetector = WorkspaceForegroundAppDetector()
+        self.profileStore = ProfileStore()
+        self.keyboardAdapter = KeyboardMouseAdapter()
+        self.virtualGamepadAdapter = VirtualGamepadAdapter()
+        self.diagnostics = DiagnosticsRecorder()
+        self.router = InputRouter(
+            keyboardAdapter: keyboardAdapter,
+            virtualGamepadAdapter: virtualGamepadAdapter,
+            profileStore: profileStore,
+            diagnostics: diagnostics
+        )
+
+        self.receiver.delegate = self
+        self.sessionManager.delegate = self
+
+        self.foregroundApp = foregroundDetector.currentApp
+        self.profiles = profileStore.profiles
+        self.localIpAddresses = Self.discoverLocalIPv4Addresses()
+
+        foregroundDetector.onForegroundAppChanged = { [weak self] app in
+            Task { @MainActor in
+                self?.handleForegroundAppChanged(app)
+            }
+        }
+        foregroundDetector.startObserving()
+
+        refreshPermissions()
+        refreshRoutingPreview()
+
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshPermissions()
+            }
+        }
+
+        startReceiver()
+    }
+
+    public func startReceiver() {
+        do {
+            sessionManager.start()
+            try receiver.start()
+            isListening = true
+            diagnostics.record(category: "Transport", message: "UDP receiver listening on port \(port)")
+            logs = diagnostics.snapshot()
+        } catch {
+            isListening = false
+            diagnostics.record(category: "Error", message: "Failed to start UDP listener: \(error.localizedDescription)")
+            logs = diagnostics.snapshot()
+        }
+    }
+
+    public func stopReceiver() {
+        receiver.stop()
+        sessionManager.stop()
+        router.releaseAll(reason: "Receiver stopped")
+        isListening = false
+        isPhoneConnected = false
+        liveSnapshot = LiveControllerSnapshot()
+        routingStatus = .idle
+        heldKeySummary = keyboardAdapter.lastActionSummary
+        logs = diagnostics.snapshot()
+    }
+
+    public func toggleEmergencyDisable() {
+        isEmergencyDisabled.toggle()
+        router.isEmergencyDisabled = isEmergencyDisabled
+        if isEmergencyDisabled {
+            routingStatus = .emergencyDisabled
+            heldKeySummary = keyboardAdapter.lastActionSummary
+            diagnostics.record(category: "Safety", message: "EMERGENCY DISABLE activated by user")
+        } else {
+            diagnostics.record(category: "Safety", message: "Controller output re-enabled by user")
+            refreshRoutingPreview()
+        }
+        logs = diagnostics.snapshot()
+    }
+
+    public func resetSession() {
+        sessionManager.resetSession()
+        isPhoneConnected = false
+        liveSnapshot = LiveControllerSnapshot()
+        diagnostics.record(category: "Session", message: "Active session reset — ready for fresh phone handshake")
+        logs = diagnostics.snapshot()
+    }
+
+    public func requestAccessibilityPermission() {
+        keyboardAdapter.requestPermission()
+        diagnostics.record(category: "Permissions", message: "Prompted macOS Accessibility permission dialog")
+        logs = diagnostics.snapshot()
+        refreshPermissions()
+    }
+
+    public func refreshPermissions() {
+        let granted = keyboardAdapter.availability.isUsable
+        isAccessibilityGranted = granted
+        adapterAvailability = keyboardAdapter.availability
+        virtualGamepadAvailability = virtualGamepadAdapter.availability
+    }
+
+    public func saveProfile(_ profile: GameProfile) {
+        profileStore.upsert(profile)
+        profiles = profileStore.profiles
+        refreshRoutingPreview()
+        diagnostics.record(category: "Profiles", message: "Saved profile '\(profile.displayName)'")
+        logs = diagnostics.snapshot()
+    }
+
+    public func exportProfilesJSON() -> String {
+        guard let data = try? profileStore.exportJSON(),
+              let str = String(data: data, encoding: .utf8) else {
+            return "[]"
+        }
+        return str
+    }
+
+    public func importProfilesJSON(_ jsonString: String) -> String {
+        guard let data = jsonString.data(using: .utf8) else { return "Invalid UTF-8" }
+        do {
+            let count = try profileStore.importJSON(data)
+            profiles = profileStore.profiles
+            refreshRoutingPreview()
+            diagnostics.record(category: "Profiles", message: "Imported \(count) profile(s)")
+            logs = diagnostics.snapshot()
+            return "Imported \(count) profile(s)"
+        } catch {
+            return "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func handleForegroundAppChanged(_ app: ForegroundAppInfo) {
+        foregroundApp = app
+        activeProfile = router.resolvedProfile(for: app)
+        if activeProfile == nil {
+            router.releaseAll(reason: "Switched to unconfigured app \(app.displayName)")
+        } else if app.bundleIdentifier == Bundle.main.bundleIdentifier {
+            router.releaseAll(reason: "Switched focus to ApexDrive")
+        }
+        refreshRoutingPreview()
+    }
+
+    private func refreshRoutingPreview() {
+        activeProfile = router.resolvedProfile(for: foregroundApp)
+        if isEmergencyDisabled {
+            routingStatus = .emergencyDisabled
+        } else if foregroundApp.bundleIdentifier == Bundle.main.bundleIdentifier {
+            routingStatus = .pausedSelfFocused
+        } else if let profile = activeProfile {
+            if profile.inputMode == .virtualGamepad {
+                routingStatus = .adapterUnavailable(virtualGamepadAvailability.statusDescription)
+            } else if !adapterAvailability.isUsable {
+                routingStatus = .adapterUnavailable(adapterAvailability.statusDescription)
+            } else {
+                routingStatus = .active(profileName: profile.displayName, adapterName: keyboardAdapter.displayName)
+            }
+        } else {
+            routingStatus = .unconfiguredApp(bundleId: foregroundApp.bundleIdentifier)
+        }
+        heldKeySummary = keyboardAdapter.lastActionSummary
+    }
+
+    // MARK: - UdpReceiverDelegate (called on UDP queue)
+    nonisolated public func udpReceiverDidReceiveData(_ data: Data, from address: String, sourcePort: UInt16) {
+        sessionManager.processIncomingData(data, from: address)
+    }
+
+    // MARK: - SessionManagerDelegate (called on SessionManager queue)
+    nonisolated public func sessionDidReceiveState(_ packet: ControllerPacket, metrics: SessionMetrics, sourceAddress: String) {
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            self.isPhoneConnected = true
+            self.phoneIpAddress = sourceAddress
+            self.metrics = metrics
+            self.liveSnapshot = LiveControllerSnapshot(packet: packet)
+            self.routingStatus = self.router.routePacket(packet, foregroundApp: self.foregroundApp)
+            self.heldKeySummary = self.keyboardAdapter.lastActionSummary
+            self.activeProfile = self.router.resolvedProfile(for: self.foregroundApp)
+        }
+    }
+
+    nonisolated public func sessionDidNeutralizeInputs(reason: String) {
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            self.router.releaseAll(reason: reason)
+            self.isPhoneConnected = false
+            self.liveSnapshot = LiveControllerSnapshot()
+            self.heldKeySummary = self.keyboardAdapter.lastActionSummary
+            self.refreshRoutingPreview()
+            self.logs = self.diagnostics.snapshot()
+        }
+    }
+
+    private static func discoverLocalIPv4Addresses() -> [String] {
+        var result: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return result }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let interface = current.pointee
+            let addrFamily = interface.ifa_addr.pointee.sa_family
+            if addrFamily == UInt8(AF_INET) {
+                let name = String(cString: interface.ifa_name)
+                if name != "lo0" {
+                    var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+                                   &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: hostname)
+                        if !ip.hasPrefix("169.254.") {
+                            result.append("\(name): \(ip)")
+                        }
+                    }
+                }
+            }
+            ptr = interface.ifa_next
+        }
+        return result
+    }
+}

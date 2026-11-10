@@ -4,7 +4,21 @@ enum class GearPosition {
     PARK,
     REVERSE,
     NEUTRAL,
-    DRIVE
+    DRIVE;
+
+    fun shiftUp(): GearPosition = when (this) {
+        PARK -> REVERSE
+        REVERSE -> NEUTRAL
+        NEUTRAL -> DRIVE
+        DRIVE -> DRIVE
+    }
+
+    fun shiftDown(): GearPosition = when (this) {
+        DRIVE -> NEUTRAL
+        NEUTRAL -> REVERSE
+        REVERSE -> PARK
+        PARK -> PARK
+    }
 }
 
 enum class DPadDirection {
@@ -15,13 +29,162 @@ enum class DPadDirection {
     RIGHT
 }
 
+/**
+ * Mutually exclusive turn indicator state machine.
+ * Enforces invariant: Left and Right indicators can NEVER be active simultaneously.
+ */
+enum class TurnIndicatorState {
+    OFF,
+    LEFT,
+    RIGHT
+}
+
 data class SecondaryControlsState(
     val gear: GearPosition = GearPosition.PARK,
-    val eBrakeEngaged: Boolean = true,
+    val eBrakeEngaged: Boolean = false, // Reference default: RELEASED (green LED)
     val dPadDirection: DPadDirection = DPadDirection.NONE,
     val headlightsOn: Boolean = false,
     val cameraViewToggle: Boolean = false,
-    val turnIndicatorLeft: Boolean = false,
-    val turnIndicatorRight: Boolean = false,
-    val hornActive: Boolean = false
-)
+    val frontDiffLock: Boolean = false,
+    val rearDiffLock: Boolean = false,
+    val turnIndicator: TurnIndicatorState = TurnIndicatorState.OFF,
+    val hornActive: Boolean = false,
+    val paddleMinusActive: Boolean = false,
+    val paddlePlusActive: Boolean = false
+) {
+    val turnIndicatorLeft: Boolean
+        get() = turnIndicator == TurnIndicatorState.LEFT
+
+    val turnIndicatorRight: Boolean
+        get() = turnIndicator == TurnIndicatorState.RIGHT
+
+    init {
+        require(!(turnIndicatorLeft && turnIndicatorRight)) {
+            "Invariant violated: Left and Right indicators cannot both be active."
+        }
+    }
+}
+
+sealed interface ControllerAction {
+    data object ToggleLeftIndicator : ControllerAction
+    data object ToggleRightIndicator : ControllerAction
+    data class SelectGear(val gear: GearPosition) : ControllerAction
+    data object PressPaddleMinus : ControllerAction
+    data object ReleasePaddleMinus : ControllerAction
+    data object PressPaddlePlus : ControllerAction
+    data object ReleasePaddlePlus : ControllerAction
+    data object ToggleEBrake : ControllerAction
+    data class PressDPad(val direction: DPadDirection) : ControllerAction
+    data object ReleaseDPad : ControllerAction
+    data object PressHorn : ControllerAction
+    data object ReleaseHorn : ControllerAction
+    data object ToggleHeadlights : ControllerAction
+    data object ToggleCamera : ControllerAction
+    data object ToggleFrontDiffLock : ControllerAction
+    data object ToggleRearDiffLock : ControllerAction
+    data object LifecyclePause : ControllerAction
+    data object ResetSafe : ControllerAction
+}
+
+/**
+ * Pure deterministic finite state machine reducer for all ApexDrive controller buttons.
+ */
+object ControllerStateMachine {
+    fun reduce(
+        state: SecondaryControlsState,
+        action: ControllerAction
+    ): SecondaryControlsState = when (action) {
+        ControllerAction.ToggleLeftIndicator -> {
+            val next = when (state.turnIndicator) {
+                TurnIndicatorState.LEFT -> TurnIndicatorState.OFF
+                TurnIndicatorState.OFF, TurnIndicatorState.RIGHT -> TurnIndicatorState.LEFT
+            }
+            state.copy(turnIndicator = next)
+        }
+
+        ControllerAction.ToggleRightIndicator -> {
+            val next = when (state.turnIndicator) {
+                TurnIndicatorState.RIGHT -> TurnIndicatorState.OFF
+                TurnIndicatorState.OFF, TurnIndicatorState.LEFT -> TurnIndicatorState.RIGHT
+            }
+            state.copy(turnIndicator = next)
+        }
+
+        is ControllerAction.SelectGear -> {
+            state.copy(gear = action.gear)
+        }
+
+        ControllerAction.PressPaddleMinus -> {
+            state.copy(
+                gear = state.gear.shiftDown(),
+                paddleMinusActive = true
+            )
+        }
+
+        ControllerAction.ReleasePaddleMinus -> {
+            state.copy(paddleMinusActive = false)
+        }
+
+        ControllerAction.PressPaddlePlus -> {
+            state.copy(
+                gear = state.gear.shiftUp(),
+                paddlePlusActive = true
+            )
+        }
+
+        ControllerAction.ReleasePaddlePlus -> {
+            state.copy(paddlePlusActive = false)
+        }
+
+        ControllerAction.ToggleEBrake -> {
+            state.copy(eBrakeEngaged = !state.eBrakeEngaged)
+        }
+
+        is ControllerAction.PressDPad -> {
+            state.copy(dPadDirection = action.direction)
+        }
+
+        ControllerAction.ReleaseDPad -> {
+            state.copy(dPadDirection = DPadDirection.NONE)
+        }
+
+        ControllerAction.PressHorn -> {
+            state.copy(hornActive = true)
+        }
+
+        ControllerAction.ReleaseHorn -> {
+            state.copy(hornActive = false)
+        }
+
+        ControllerAction.ToggleHeadlights -> {
+            state.copy(headlightsOn = !state.headlightsOn)
+        }
+
+        ControllerAction.ToggleCamera -> {
+            state.copy(cameraViewToggle = !state.cameraViewToggle)
+        }
+
+        ControllerAction.ToggleFrontDiffLock -> {
+            state.copy(frontDiffLock = !state.frontDiffLock)
+        }
+
+        ControllerAction.ToggleRearDiffLock -> {
+            state.copy(rearDiffLock = !state.rearDiffLock)
+        }
+
+        ControllerAction.LifecyclePause -> {
+            // Immediately release all momentary inputs and cancel active blinkers safely
+            state.copy(
+                dPadDirection = DPadDirection.NONE,
+                hornActive = false,
+                paddleMinusActive = false,
+                paddlePlusActive = false,
+                turnIndicator = TurnIndicatorState.OFF
+            )
+        }
+
+        ControllerAction.ResetSafe -> {
+            SecondaryControlsState()
+        }
+    }
+}

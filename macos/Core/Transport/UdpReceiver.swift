@@ -2,10 +2,10 @@ import Foundation
 import Darwin
 
 public protocol UdpReceiverDelegate: AnyObject {
-    func udpReceiverDidReceiveData(_ data: Data, from address: String)
+    func udpReceiverDidReceiveData(_ data: Data, from address: String, sourcePort: UInt16)
 }
 
-public final class UdpReceiver {
+public final class UdpReceiver: @unchecked Sendable {
     public let port: UInt16
     public weak var delegate: UdpReceiverDelegate?
     public private(set) var isListening: Bool = false
@@ -21,12 +21,16 @@ public final class UdpReceiver {
     public func start() throws {
         stop()
 
-        socketFd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard socketFd >= 0 else {
-            throw NSError(domain: "UdpReceiver", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "Failed to create UDP socket: \(errno)"])
+        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else {
+            throw NSError(
+                domain: "UdpReceiver",
+                code: Int(errno),
+                userInfo: [NSLocalizedDescriptionKey: "Failed to create UDP socket: \(errno)"]
+            )
         }
+        socketFd = fd
 
-        // Allow port reuse
         var reuse: Int32 = 1
         setsockopt(socketFd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
         setsockopt(socketFd, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout<Int32>.size))
@@ -44,9 +48,14 @@ public final class UdpReceiver {
         }
 
         guard bindResult == 0 else {
+            let err = errno
             close(socketFd)
             socketFd = -1
-            throw NSError(domain: "UdpReceiver", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "Failed to bind UDP port \(port): \(errno)"])
+            throw NSError(
+                domain: "UdpReceiver",
+                code: Int(err),
+                userInfo: [NSLocalizedDescriptionKey: "Failed to bind UDP port \(port): \(err)"]
+            )
         }
 
         let source = DispatchSource.makeReadSource(fileDescriptor: socketFd, queue: queue)
@@ -73,10 +82,11 @@ public final class UdpReceiver {
 
     private func readPendingPackets() {
         var buffer = [UInt8](repeating: 0, count: 2048)
-        var clientAddr = sockaddr_in()
-        var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
 
         while true {
+            var clientAddr = sockaddr_in()
+            var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+
             let bytesRead = withUnsafeMutablePointer(to: &clientAddr) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     recvfrom(socketFd, &buffer, buffer.count, MSG_DONTWAIT, $0, &addrLen)
@@ -89,9 +99,25 @@ public final class UdpReceiver {
 
             let data = Data(buffer[0..<bytesRead])
             let ipCStr = inet_ntoa(clientAddr.sin_addr)
-            let ipString = String(cString: ipCStr!)
+            let ipString = ipCStr.map { String(cString: $0) } ?? "unknown"
+            let srcPort = UInt16(bigEndian: clientAddr.sin_port)
 
-            delegate?.udpReceiverDidReceiveData(data, from: ipString)
+            // If packet passes CRC32 & magic check, echo compact 12-byte ACK1 back for live phone RTT & link state
+            if let packet = try? PacketCodec.decode(data) {
+                let ackData = PacketCodec.encodeAck(timestampMs: packet.timestampMs)
+                ackData.withUnsafeBytes { ackPtr in
+                    if let base = ackPtr.baseAddress {
+                        var replyAddr = clientAddr
+                        _ = withUnsafePointer(to: &replyAddr) {
+                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                                sendto(socketFd, base, ackData.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                            }
+                        }
+                    }
+                }
+            }
+
+            delegate?.udpReceiverDidReceiveData(data, from: ipString, sourcePort: srcPort)
         }
     }
 }
