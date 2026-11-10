@@ -20,6 +20,17 @@ data class ProcessedSteering(
 class SteeringEngine(
     var settings: SteeringSettings = SteeringSettings()
 ) {
+    companion object {
+        /**
+         * Android SensorManager's +Z axis points OUT of the front glass screen toward the viewer.
+         * By the right-hand rule, turning the wheel left (counter-clockwise as viewed on screen)
+         * yields a positive rotation around +Z, whereas screen-clockwise (steer right = positive)
+         * aligns with -Z (into the screen). Passing ANDROID_DEVICE_AXIS_Z makes left turns
+         * produce negative degrees / [-1.0, 0) steering and right turns produce positive degrees / (0, +1.0].
+         */
+        const val ANDROID_DEVICE_AXIS_Z: Float = -1.0f
+    }
+
     private val calibrationManager = CalibrationManager()
     private var smoothedSteering: Float = 0.0f
     private var lastTimestampMs: Long = 0L

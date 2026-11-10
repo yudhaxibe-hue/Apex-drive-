@@ -80,4 +80,47 @@ class MotionEngineTest {
         assertEquals(0.0f, res.normalizedSteering, 0.0001f)
         assertTrue(!res.isCalibrationValid)
     }
+
+    @Test
+    fun testAndroidSensorCCWLeftAndCWRightPolarity() {
+        // Android TYPE_GAME_ROTATION_VECTOR has +Z pointing out of the screen toward user:
+        // Turning the physical phone LEFT (counter-clockwise) yields +angle around (0,0,+1),
+        // which MUST produce negative rawAngleDegrees (Compose CCW wheel rotation) & negative steering.
+        val engine = SteeringEngine(
+            SteeringSettings(smoothingTimeConstantSeconds = 0.0f)
+        )
+        engine.calibrate(Quaternion.IDENTITY)
+
+        val physicalTurnLeft25Deg = Quaternion.fromAxisAngle(0.0f, 0.0f, 1.0f, (25.0 * Math.PI / 180.0).toFloat())
+        val leftResult = engine.processOrientation(
+            physicalTurnLeft25Deg,
+            1020L,
+            axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
+        )
+        assertEquals(-25.0f, leftResult.rawAngleDegrees, 0.2f)
+        assertTrue("Turning phone left must produce negative steering", leftResult.normalizedSteering < 0.0f)
+
+        val physicalTurnRight25Deg = Quaternion.fromAxisAngle(0.0f, 0.0f, 1.0f, (-25.0 * Math.PI / 180.0).toFloat())
+        val rightResult = engine.processOrientation(
+            physicalTurnRight25Deg,
+            1040L,
+            axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
+        )
+        assertEquals(25.0f, rightResult.rawAngleDegrees, 0.2f)
+        assertTrue("Turning phone right must produce positive steering", rightResult.normalizedSteering > 0.0f)
+
+        // Verify antipodal double-cover (-q) produces the identical shortest-arc angle (+25 deg, not -335 deg)
+        val antipodalRight = Quaternion(
+            w = -physicalTurnRight25Deg.w,
+            x = -physicalTurnRight25Deg.x,
+            y = -physicalTurnRight25Deg.y,
+            z = -physicalTurnRight25Deg.z
+        )
+        val antipodalResult = engine.processOrientation(
+            antipodalRight,
+            1060L,
+            axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
+        )
+        assertEquals(25.0f, antipodalResult.rawAngleDegrees, 0.2f)
+    }
 }

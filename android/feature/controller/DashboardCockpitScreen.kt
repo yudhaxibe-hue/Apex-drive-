@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.apexdrive.core.model.*
 import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.SteeringEngine
+import com.apexdrive.core.steering.SteeringSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.min
@@ -40,10 +41,12 @@ fun DashboardCockpitScreen(
     isConnectedToMac: Boolean = false,
     targetHost: String = "10.167.84.208",
     latencyMs: Int = 0,
+    steeringSettings: SteeringSettings = steeringEngine.settings,
     acceleratorSettings: PedalSettings = PedalSettings(),
     brakeSettings: PedalSettings = PedalSettings(),
     showSecondaryControls: Boolean = true,
     lifecyclePauseToken: Int = 0,
+    externalCalibrationTick: Int = 0,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -52,7 +55,8 @@ fun DashboardCockpitScreen(
     var gasValue by remember { mutableFloatStateOf(0.0f) }
     var secondaryState by remember { mutableStateOf(SecondaryControlsState()) }
     var calibrationTick by remember { mutableIntStateOf(0) }
-    val isCalibrated = remember(calibrationTick, currentRawOrientation) { steeringEngine.isCalibrated }
+    val combinedCalTick = calibrationTick + externalCalibrationTick
+    val isCalibrated = remember(combinedCalTick, currentRawOrientation) { steeringEngine.isCalibrated }
 
     // Enforce lifecycle neutralization cleanly inside Compose state machine as well
     LaunchedEffect(lifecyclePauseToken) {
@@ -67,10 +71,11 @@ fun DashboardCockpitScreen(
         secondaryState = ControllerStateMachine.reduce(secondaryState, action)
     }
 
-    val processedSteering = remember(currentRawOrientation, isCalibrated, steeringEngine.settings) {
+    val processedSteering = remember(currentRawOrientation, combinedCalTick, steeringSettings) {
         steeringEngine.processOrientation(
             currentOrientation = currentRawOrientation,
-            timestampMs = System.currentTimeMillis()
+            timestampMs = System.currentTimeMillis(),
+            axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
         )
     }
 
@@ -105,7 +110,8 @@ fun DashboardCockpitScreen(
             delay(20L)
             val liveSteer = steeringEngine.processOrientation(
                 currentOrientation = latestOrientation,
-                timestampMs = System.currentTimeMillis()
+                timestampMs = System.currentTimeMillis(),
+                axisZ = SteeringEngine.ANDROID_DEVICE_AXIS_Z
             )
             val heartbeatState = ControllerState(
                 sessionId = "local-wifi-session",

@@ -49,6 +49,7 @@ fun SteeringSettingsScreen(
     var deadZone by remember { mutableFloatStateOf(currentSettings.deadZoneFraction) }
     var curveType by remember { mutableStateOf(currentSettings.responseCurve) }
     var smoothingMs by remember { mutableFloatStateOf(currentSettings.smoothingTimeConstantSeconds * 1000f) }
+    var invertSteering by remember { mutableStateOf(currentSettings.invertDirection) }
 
     var accelSens by remember { mutableFloatStateOf(acceleratorSettings.sensitivity) }
     var accelCurve by remember { mutableStateOf(acceleratorSettings.responseCurve) }
@@ -211,7 +212,20 @@ fun SteeringSettingsScreen(
                     }
                 }
 
-                // Dashboard Layout Option (Amendment 1.1)
+                // Dashboard Layout & Axis Polarity Options
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Invert Steering Direction", color = Color(0xFFCFD8DC), fontSize = 11.sp)
+                    Switch(
+                        checked = invertSteering,
+                        onCheckedChange = { invertSteering = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -245,7 +259,8 @@ fun SteeringSettingsScreen(
                                 maxAngleDegrees = maxAngle,
                                 deadZoneFraction = deadZone,
                                 responseCurve = curveType,
-                                smoothingTimeConstantSeconds = smoothingMs / 1000f
+                                smoothingTimeConstantSeconds = smoothingMs / 1000f,
+                                invertDirection = invertSteering
                             ),
                             acceleratorSettings.copy(
                                 sensitivity = accelSens,

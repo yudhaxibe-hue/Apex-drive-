@@ -55,10 +55,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val rawOrientation by remember { rawOrientationState }
             var isSettingsOpen by remember { isSettingsOpenState }
             val telemetry by udpSender.telemetry.collectAsState()
+            var steeringSettingsState by remember { mutableStateOf(steeringEngine.settings) }
             var accelSettings by remember { acceleratorSettingsState }
             var brakeSettings by remember { brakeSettingsState }
             var showSecondary by remember { showSecondaryControlsState }
             val pauseToken by remember { lifecyclePauseTokenState }
+            var settingsCalTick by remember { mutableIntStateOf(0) }
 
             DashboardCockpitScreen(
                 steeringEngine = steeringEngine,
@@ -66,10 +68,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 isConnectedToMac = telemetry.isConnected,
                 targetHost = telemetry.targetHost,
                 latencyMs = telemetry.rttMs,
+                steeringSettings = steeringSettingsState,
                 acceleratorSettings = accelSettings,
                 brakeSettings = brakeSettings,
                 showSecondaryControls = showSecondary,
                 lifecyclePauseToken = pauseToken,
+                externalCalibrationTick = settingsCalTick,
                 onStateUpdated = { state, secondary ->
                     lastTransmittedState = state
                     lastSecondaryState = secondary
@@ -81,16 +85,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
             if (isSettingsOpen) {
                 SteeringSettingsScreen(
-                    currentSettings = steeringEngine.settings,
+                    currentSettings = steeringSettingsState,
                     acceleratorSettings = accelSettings,
                     brakeSettings = brakeSettings,
                     showSecondaryControls = showSecondary,
                     telemetry = telemetry,
                     onCalibrateNow = {
                         steeringEngine.calibrate(rawOrientation)
+                        settingsCalTick += 1
                     },
                     onSaveAll = { updatedSteering, updatedAccel, updatedBrake, updatedShowSec, targetHost, targetPort ->
                         steeringEngine.settings = updatedSteering
+                        steeringSettingsState = updatedSteering
                         accelSettings = updatedAccel
                         brakeSettings = updatedBrake
                         showSecondary = updatedShowSec

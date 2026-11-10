@@ -104,16 +104,17 @@ data class Quaternion(
 
     /**
      * Extracts signed twist angle in radians around the specified unit axis.
+     * Canonicalizes quaternion hemisphere (w >= 0) so antipodal quaternions q and -q
+     * always yield the shortest-arc angle in [-pi, +pi].
      */
     fun extractTwistAngleRadians(
         axisX: Float = 0.0f,
         axisY: Float = 0.0f,
         axisZ: Float = 1.0f
     ): Float {
-        val dot = x * axisX + y * axisY + z * axisZ
-        // Projected vector length
-        val projectedLen = sqrt(dot * dot)
-        val signedLen = if (dot >= 0f) projectedLen else -projectedLen
-        return 2.0f * atan2(signedLen, w)
+        val signFlip = if (w < 0.0f) -1.0f else 1.0f
+        val canonicalW = w * signFlip
+        val dot = (x * axisX + y * axisY + z * axisZ) * signFlip
+        return 2.0f * atan2(dot, canonicalW)
     }
 }
