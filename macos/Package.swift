@@ -35,7 +35,11 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("ApplicationServices"),
-                .linkedFramework("CoreGraphics")
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreHID"),
+                .linkedFramework("GameController"),
+                .linkedFramework("IOKit"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

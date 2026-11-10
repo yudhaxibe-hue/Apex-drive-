@@ -63,3 +63,24 @@ Milestone 4 requires native macOS Companion views, foreground application monito
 1. **SwiftPM Modular Split (`ApexDriveCore` + `ApexDriveDesktop`) + App Bundle (`build_app.sh`)**: Keeps networking, session/watchdog state, foreground-app detection (`NSWorkspace`), profile store, and input adapters independently testable via `swift test` while producing a standalone `ApexDrive.app` (`com.apexdrive.Desktop`) compatible with macOS Accessibility TCC prompts.
 2. **Deterministic DispatchSource Watchdog**: Uses `DispatchSourceTimer` with synchronous lock-safe timeout neutralization (`releaseAllInputs`) rather than Main-thread `Timer` loops, eliminating async key-release latency.
 3. **Self-Focus Safety Suspension**: `InputRouter` automatically releases held keys when `ApexDrive` itself is frontmost or an unconfigured app is active, preventing accidental keystrokes inside configuration screens.
+
+---
+
+## ADR-004: Milestone 5 — Virtual Gamepad Feasibility Evaluation & Gate Decision
+
+### Status
+Accepted — Gate Outcome: **BLOCKED** (Retain `VirtualGamepadAdapter` boundary; continue with `KeyboardMouseAdapter` fallback)
+
+### Context
+Spec Sections 5.5 and 9 (M5) require an empirical feasibility spike before writing or enabling virtual gamepad event emission on Apple Silicon macOS (`MacBook Air M4`, `macOS 27.2 Build 26B123`, SIP enabled, `0` code-signing identities, `0` provisioning profiles). No fake gamepad device or macOS security bypass may be used.
+
+### Evaluated Options (Full Matrix in [`docs/decisions/m5_virtual_gamepad_feasibility.md`](file:///Users/yudha/Documents/ApexDrive/docs/decisions/m5_virtual_gamepad_feasibility.md))
+1. **`CoreHID.HIDVirtualDevice` (`macOS 15+` user-space Swift actor)** & **Legacy `IOKit.IOHIDUserDeviceCreateWithProperties`**: Empirically tested on target M4 host using a compliant HID GamePad descriptor (`0x01 / 0x05`); both returned `nil` / `NULL` because the host binary lacks Apple's restricted `com.apple.developer.hid.virtual.device` entitlement and provisioning profile (requires paid Apple Developer Program + Apple approval).
+2. **Custom `HIDDriverKit` `.dext`** & **`OpenJoystickDriver` (MIT)**: Require paid Apple Developer Program membership, restricted DriverKit + virtual-device entitlement approvals, notarization, and user System Settings approval for kernel/driver extensions.
+3. **`Karabiner-DriverKit-VirtualHIDDevice` (The Unlicense)**: Not installed on host and exposes only Virtual Keyboard / Virtual Pointing devices (`VirtualHIDKeyboard`, `VirtualHIDPointing`), not gamepads or analog joysticks.
+4. **Legacy KEXTs (`foohid`, `360Controller`)** & **Process-Local APIs (`SDL_AttachVirtualJoystick`, `GCController.capture()`)**: Rejected — legacy kexts require weakening Apple Silicon boot security/SIP, while process-local APIs are invisible to external macOS games.
+
+### Decisions
+1. **Honest M5 Gate Closure (`BLOCKED`)**: Keep [`VirtualGamepadAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/VirtualGamepad/VirtualGamepadAdapter.swift) strictly fail-closed (`availability` returns `.blocked(...)`, `apply` is a no-op) until a paid Apple Developer certificate + restricted virtual-HID entitlement approval enables a real OS-recognized controller in `GCController.controllers()`.
+2. **Empirical Runtime Probe & Controller Scanner**: Implement [`SystemVirtualGamepadProbe`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/VirtualGamepad/VirtualGamepadProbe.swift) (using `Security.SecTask`, `CoreHID`, `IOKit`, `GameController`, and read-only IORegistry `IOHIDDevice` metadata — avoiding `IOHIDManagerOpen` Input Monitoring prompts) and expose live probe diagnostics in [`SettingsPermissionsView`](file:///Users/yudha/Documents/ApexDrive/macos/App/ApexDriveApp.swift).
+3. **Continue M6 on Verified Adapter Path**: Continue game-profile work using [`KeyboardMouseAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/KeyboardMouse/KeyboardMouseAdapter.swift) while preserving exact analog vs. digital disclosures in profiles and UI.

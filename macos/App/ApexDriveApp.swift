@@ -240,9 +240,9 @@ struct HomeDashboardView: View {
                     )
                     AdapterRow(
                         title: "Virtual Gamepad (M5 Gate)",
-                        status: coordinator.virtualGamepadAvailability.statusDescription,
+                        status: "BLOCKED — Missing Apple Restricted Entitlement",
                         isReady: false,
-                        note: "No fake virtual gamepad emitted. Scheduled for Milestone 5 DriverKit research spike."
+                        note: "Checked CoreHID & IOKit empirically: missing 'com.apple.developer.hid.virtual.device' (requires Paid Apple Developer Account & DriverKit approval). Keyboard & Mouse remains active."
                     )
                 }
             }
@@ -536,12 +536,58 @@ struct SettingsPermissionsView: View {
             .background(Color.white.opacity(0.04))
             .cornerRadius(12)
 
+            // Milestone 5 Live Virtual Gamepad Probe & OS Controller Scanner
+            VStack(alignment: .leading, spacing: 10) {
+                let report = coordinator.virtualGamepadReport
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Virtual Gamepad Gate (Milestone 5 — Empirical OS Probe)")
+                            .font(.headline)
+                        Text("Live checks via Apple CoreHID, IOKit, Security SecTask, and GameController.framework")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    StatusPill(
+                        title: report.isSystemVirtualGamepadSupported ? "OS READY" : "BLOCKED",
+                        color: report.isSystemVirtualGamepadSupported ? .green : .orange
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("• Host: \(report.osVersion) • \(report.architecture)")
+                    Text("• com.apple.developer.hid.virtual.device entitlement: \(report.hasVirtualHIDEntitlement ? "PRESENT" : "MISSING (Paid Apple Developer Program + Apple approval required)")")
+                    Text("• CoreHID.HIDVirtualDevice probe: \(report.coreHIDResult.summary)")
+                    Text("• IOKit IOHIDUserDeviceCreateWithProperties probe: \(report.ioKitResult.summary)")
+                    Text("• System Controllers (GCController=\(report.gameControllersCount), GCRacingWheel=\(report.racingWheelsCount), HID GamePads=\(report.detectedControllers.count))")
+                }
+                .font(.caption.monospaced())
+
+                if !report.detectedControllers.isEmpty {
+                    ForEach(report.detectedControllers) { ctrl in
+                        Text("  ↳ [\(ctrl.source)] \(ctrl.name) (\(ctrl.category))")
+                            .font(.caption2.monospaced())
+                            .foregroundColor(.cyan)
+                    }
+                }
+
+                HStack {
+                    Button("Re-Run OS Probe & Scan Controllers") {
+                        coordinator.runVirtualGamepadFeasibilityProbe()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding()
+            .background(Color.white.opacity(0.04))
+            .cornerRadius(12)
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Honest Engineering Disclosures (Spec Appendix B)")
                     .font(.headline)
                 Text("• Keyboard & Mouse fallback emits digital keys only; it cannot simulate continuous analog steering or proportional pedal percentage (10%/50%/100%) inside keyboard-only games.")
                 Text("• Watchdog Safety: if Wi-Fi telemetry pauses > 200 ms, all currently held keys immediately receive KeyUp events.")
-                Text("• Virtual Gamepad Adapter remains blocked until Milestone 5 feasibility & DriverKit review.")
+                Text("• Virtual Gamepad Adapter (M5) is BLOCKED without a paid Apple Developer Program certificate + Apple restricted HID/DriverKit entitlement approval. Never fakes virtual gamepads.")
             }
             .font(.caption)
             .foregroundColor(.secondary)

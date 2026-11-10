@@ -54,7 +54,8 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     @Published public private(set) var activeProfile: GameProfile?
     @Published public private(set) var routingStatus: RoutingStatus = .idle
     @Published public private(set) var adapterAvailability: AdapterAvailability = .ready
-    @Published public private(set) var virtualGamepadAvailability: AdapterAvailability = .blocked(reason: "M5 Pending")
+    @Published public private(set) var virtualGamepadAvailability: AdapterAvailability = .blocked(reason: "Evaluating M5 feasibility...")
+    @Published public private(set) var virtualGamepadReport: VirtualGamepadFeasibilityReport
     @Published public private(set) var isAccessibilityGranted: Bool = false
     @Published public private(set) var isEmergencyDisabled: Bool = false
     @Published public private(set) var profiles: [GameProfile] = []
@@ -85,7 +86,9 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         self.foregroundDetector = WorkspaceForegroundAppDetector()
         self.profileStore = ProfileStore()
         self.keyboardAdapter = KeyboardMouseAdapter()
-        self.virtualGamepadAdapter = VirtualGamepadAdapter()
+        let vPadAdapter = VirtualGamepadAdapter()
+        self.virtualGamepadAdapter = vPadAdapter
+        self.virtualGamepadReport = vPadAdapter.latestReport
         self.diagnostics = DiagnosticsRecorder()
         self.router = InputRouter(
             keyboardAdapter: keyboardAdapter,
@@ -180,6 +183,19 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         isAccessibilityGranted = granted
         adapterAvailability = keyboardAdapter.availability
         virtualGamepadAvailability = virtualGamepadAdapter.availability
+        virtualGamepadReport = virtualGamepadAdapter.latestReport
+    }
+
+    public func runVirtualGamepadFeasibilityProbe() {
+        let report = virtualGamepadAdapter.refreshFeasibilityProbe()
+        virtualGamepadReport = report
+        virtualGamepadAvailability = virtualGamepadAdapter.availability
+        diagnostics.record(
+            category: "M5 Probe",
+            message: "Entitlement=\(report.hasVirtualHIDEntitlement) CoreHID=\(report.coreHIDResult.summary) GCControllers=\(report.gameControllersCount)"
+        )
+        logs = diagnostics.snapshot()
+        refreshRoutingPreview()
     }
 
     public func saveProfile(_ profile: GameProfile) {

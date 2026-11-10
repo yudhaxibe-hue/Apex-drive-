@@ -260,4 +260,92 @@ final class ApexDriveCoreTests: XCTestCase {
         XCTAssertTrue(sink.events.isEmpty, "Unconfigured foreground app must not receive blind keystrokes")
         XCTAssertFalse(virtualGamepad.availability.isUsable)
     }
+
+    func testRealHostVirtualGamepadProbeReportsBlockedWithoutAppleEntitlement() {
+        let probe = SystemVirtualGamepadProbe()
+        let report = probe.runProbe()
+        XCTAssertFalse(
+            report.hasVirtualHIDEntitlement,
+            "Ad-hoc test runner on SIP-enabled macOS must honestly report missing com.apple.developer.hid.virtual.device entitlement"
+        )
+        XCTAssertFalse(report.isSystemVirtualGamepadSupported)
+
+        if case .blockedReturnedNil = report.coreHIDResult {
+            // Expected empiricalCoreHID nil return when unentitled
+        } else {
+            XCTFail("Expected CoreHID probe to report blockedReturnedNil, got \(report.coreHIDResult)")
+        }
+
+        if case .blockedReturnedNil = report.ioKitResult {
+            // Expected IOKit NULL return when unentitled
+        } else {
+            XCTFail("Expected IOKit probe to report blockedReturnedNil, got \(report.ioKitResult)")
+        }
+
+        let adapter = VirtualGamepadAdapter(probe: probe)
+        XCTAssertFalse(adapter.availability.isUsable)
+        if case .blocked(let reason) = adapter.availability {
+            XCTAssertTrue(reason.contains("com.apple.developer.hid.virtual.device"))
+        } else {
+            XCTFail("Expected .blocked availability, got \(adapter.availability)")
+        }
+    }
+
+    func testVirtualGamepadProfileFailsClosedWithZeroKeyboardLeakage() throws {
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let kbAdapter = KeyboardMouseAdapter(sink: sink)
+        let vPadAdapter = VirtualGamepadAdapter()
+        let store = ProfileStore(storageURL: nil, loadDefaultsIfMissing: true)
+
+        let vPadProfile = GameProfile(
+            profileId: "test-vpad-profile",
+            displayName: "Racing Sim (Virtual Gamepad Mode)",
+            match: ProfileMatchCriteria(bundleIdentifier: "com.example.simracer"),
+            inputMode: .virtualGamepad,
+            keyboardMapping: KeyboardMappingConfig(),
+            evidence: ProfileEvidence(status: .untested, notes: "Requires M5 virtual controller")
+        )
+        store.upsert(vPadProfile)
+
+        let router = InputRouter(
+            keyboardAdapter: kbAdapter,
+            virtualGamepadAdapter: vPadAdapter,
+            profileStore: store,
+            selfBundleIdentifier: "com.apexdrive.Desktop"
+        )
+
+        let simApp = ForegroundAppInfo(
+            displayName: "SimRacer",
+            bundleIdentifier: "com.example.simracer",
+            processIdentifier: 888
+        )
+        let pkt = try PacketCodec.decode(
+            PacketCodec.encode(
+                sessionId: 42,
+                sequence: 1,
+                timestampMs: 250,
+                steering: -0.75,
+                rawAngle: -30.0,
+                accelerator: 0.90,
+                brake: 0.0
+            )
+        )
+
+        let status = router.routePacket(pkt, foregroundApp: simApp)
+        guard case .adapterUnavailable(let reason) = status else {
+            XCTFail("Expected .adapterUnavailable when virtualGamepad is blocked, got \(status)")
+            return
+        }
+        XCTAssertTrue(reason.contains("Unavailable") || reason.contains("Blocked"))
+        XCTAssertTrue(sink.events.isEmpty, "Virtual gamepad profile must NOT silently leak digital keystrokes")
+    }
+
+    func testHIDGamepadDescriptorHeaderIsValidUSBGamePadDescriptor() {
+        let desc = HIDGamepadDescriptor.standardGamepad
+        XCTAssertGreaterThan(desc.count, 30)
+        // Generic Desktop (0x05, 0x01) + Game Pad (0x09, 0x05) + Application Collection (0xA1, 0x01)
+        XCTAssertEqual(Array(desc.prefix(6)), [0x05, 0x01, 0x09, 0x05, 0xA1, 0x01])
+        // Ends cleanly with physical + application End Collection (0xC0, 0xC0)
+        XCTAssertEqual(Array(desc.suffix(2)), [0xC0, 0xC0])
+    }
 }
