@@ -52,6 +52,10 @@ public final class SessionManager: WatchdogTimerDelegate, @unchecked Sendable {
         }
     }
 
+    public func currentActiveSessionId() -> UInt64? {
+        queue.sync { activeSessionId }
+    }
+
     /// Explicitly allows pairing/reconnecting from a fresh Android session (Section 6.3).
     public func resetSession() {
         queue.sync {

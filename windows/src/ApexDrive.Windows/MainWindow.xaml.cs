@@ -26,8 +26,8 @@ public partial class MainWindow : Window
     private void RenderUrlsAndQr()
     {
         string[] ips = CompanionCoordinator.DiscoverLocalLanAddresses();
-        string primaryIp = ips[0];
-        string pairUri = $"apexdrive://pair?host={primaryIp}&udp=53535&ws=53537&os=windows&name={Uri.EscapeDataString(Environment.MachineName)}";
+        string ipsCsv = Uri.EscapeDataString(string.Join(",", ips));
+        string pairUri = $"apexdrive://pair?ips={ipsCsv}&udp=53535&ws=53536&tel=53537&http=5173&plat=windows&name={Uri.EscapeDataString(Environment.MachineName)}";
         TxtLanUrls.Text = string.Join("  |  ", ips.Select(ip => $"http://{ip}:5173"));
 
         using var gen = new QRCodeGenerator();

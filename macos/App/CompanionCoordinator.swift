@@ -92,8 +92,30 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     private let router: InputRouter
     private var permissionTimer: Timer?
     private var lastUiRefreshTimestamp: TimeInterval = 0
+    private final class ButtonBoxGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var emergencyDisabled = false
+        private var selfFocused = false
+        private var hasActiveProfile = false
+
+        func update(emergencyDisabled: Bool, selfFocused: Bool, hasActiveProfile: Bool) {
+            lock.lock()
+            self.emergencyDisabled = emergencyDisabled
+            self.selfFocused = selfFocused
+            self.hasActiveProfile = hasActiveProfile
+            lock.unlock()
+        }
+
+        func snapshot() -> (emergencyDisabled: Bool, selfFocused: Bool, hasActiveProfile: Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (emergencyDisabled, selfFocused, hasActiveProfile)
+        }
+    }
+
     private var cachedForegroundBundleId: String?
     private var cachedResolvedProfile: GameProfile?
+    private let buttonBoxGate = ButtonBoxGate()
 
     public init() {
         self.receiver = UdpReceiver(port: 53535)
@@ -361,6 +383,12 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         if routingStatus != newStatus {
             routingStatus = newStatus
         }
+        buttonBoxGate.update(
+            emergencyDisabled: isEmergencyDisabled,
+            selfFocused: foregroundApp.bundleIdentifier == Bundle.main.bundleIdentifier,
+            hasActiveProfile: resolved != nil
+        )
+
         let summary = keyboardAdapter.lastActionSummary
         if heldKeySummary != summary {
             heldKeySummary = summary
@@ -396,6 +424,27 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
 
     // MARK: - TelemetryButtonBoxDelegate (called on telemetry53537 queue)
     nonisolated public func telemetryServerDidReceiveButton(buttonId: String, action: String, sessionId: String, seq: UInt64) -> (status: String, reason: String) {
+        let gate = buttonBoxGate.snapshot()
+
+        if gate.emergencyDisabled {
+            return ("blocked", "Emergency Disable is active")
+        }
+        if gate.selfFocused {
+            return ("blocked", "Paused while ApexDrive window is focused")
+        }
+        if !gate.hasActiveProfile {
+            return ("blocked", "No active game profile for foreground app")
+        }
+        if let activeSession = sessionManager.currentActiveSessionId() {
+            let trimmed = sessionId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let parsedId: UInt64? = trimmed.hasPrefix("0x")
+                ? UInt64(trimmed.dropFirst(2), radix: 16)
+                : UInt64(trimmed)
+            if let parsed = parsedId, parsed != 0, parsed != activeSession {
+                return ("blocked", "Session mismatch (reset session on Mac to switch controller)")
+            }
+        }
+
         let res = keyboardAdapter.triggerEts2Button(buttonId: buttonId, action: action)
         return res.ok ? ("ok", res.reason) : ("blocked", res.reason)
     }

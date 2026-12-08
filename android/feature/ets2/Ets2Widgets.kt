@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apexdrive.core.haptics.HapticFeedbackController
@@ -416,6 +417,7 @@ fun Ets2ActionButton(
     telemetryClient: Ets2TelemetryClient,
     haptics: HapticFeedbackController,
     onBlockedFeedback: (String) -> Unit = {},
+    minTouchSize: Dp = 64.dp,
     modifier: Modifier = Modifier
 ) {
     var confirmArmedUntil by remember { mutableLongStateOf(0L) }
@@ -446,21 +448,28 @@ fun Ets2ActionButton(
         else -> ApexPalette.AmberGlow
     }
 
+    val currentTelemetry by rememberUpdatedState(telemetry)
+    val currentIsPending by rememberUpdatedState(isPending)
+    val currentOnBlockedFeedback by rememberUpdatedState(onBlockedFeedback)
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .defaultMinSize(minWidth = 64.dp, minHeight = 64.dp)
+            .defaultMinSize(minWidth = minTouchSize, minHeight = minTouchSize)
             .clip(RoundedCornerShape(10.dp))
             .background(if (isConfirmArmed) Color(0xFF3E131A) else ApexPalette.SlateSurface)
             .border(1.5.dp, borderColor, RoundedCornerShape(10.dp))
-            .pointerInput(actionDef.actionId, telemetry.sdkActive, telemetry.speedMps) {
+            .pointerInput(actionDef.actionId) {
                 detectTapGestures(
                     onPress = {
                         if (actionDef.mode == Ets2ButtonMode.MOMENTARY) {
                             haptics.triggerTactileControl(TactileControlType.DPAD)
                             telemetryClient.sendButtonEvent(actionDef.actionId, "press")
-                            tryAwaitRelease()
-                            telemetryClient.sendButtonEvent(actionDef.actionId, "release")
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                telemetryClient.sendButtonEvent(actionDef.actionId, "release")
+                            }
                         }
                     },
                     onLongPress = {
@@ -477,9 +486,10 @@ fun Ets2ActionButton(
                                 telemetryClient.sendButtonEvent("ignition_toggle", "tap")
                             }
                             Ets2ButtonMode.CONFIRM_REQUIRED -> {
-                                val speedKmh = telemetry.speedMps * 3.6f
-                                if (actionDef.actionId == "trailer_attach" && telemetry.sdkActive && speedKmh > 1.0f) {
-                                    onBlockedFeedback("Stop truck (<= 1 km/h) before detaching trailer")
+                                val latestTelemetry = currentTelemetry
+                                val speedKmh = latestTelemetry.speedMps * 3.6f
+                                if (actionDef.actionId == "trailer_attach" && latestTelemetry.sdkActive && speedKmh > 1.0f) {
+                                    currentOnBlockedFeedback("Stop truck (<= 1 km/h) before detaching trailer")
                                     return@detectTapGestures
                                 }
                                 if (!isConfirmArmed) {
@@ -493,7 +503,7 @@ fun Ets2ActionButton(
                                 }
                             }
                             Ets2ButtonMode.TOGGLE -> {
-                                if (!isPending) {
+                                if (!currentIsPending) {
                                     haptics.triggerTactileControl(TactileControlType.DIFF_LOCK)
                                     telemetryClient.sendButtonEvent(actionDef.actionId, "toggle")
                                 }

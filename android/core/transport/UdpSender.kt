@@ -9,6 +9,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -100,17 +101,21 @@ class UdpSender(
                             val now = System.currentTimeMillis()
                             val rtt = (now - echoedTimestamp).toInt().coerceIn(1, 999)
                             lastAckAtMs = now
-                            _telemetry.value = _telemetry.value.copy(
-                                isConnected = true,
-                                rttMs = rtt
-                            )
+                            _telemetry.update {
+                                it.copy(
+                                    isConnected = true,
+                                    rttMs = rtt
+                                )
+                            }
                         }
                     }
                 } catch (_: Exception) {
                     // Timeout or closed socket; refresh connection liveness
                     val now = System.currentTimeMillis()
-                    if (lastAckAtMs > 0 && (now - lastAckAtMs) > 1500L && _telemetry.value.isConnected) {
-                        _telemetry.value = _telemetry.value.copy(isConnected = false)
+                    if (lastAckAtMs > 0 && (now - lastAckAtMs) > 1500L) {
+                        _telemetry.update { cur ->
+                            if (cur.isConnected) cur.copy(isConnected = false) else cur
+                        }
                     }
                 }
             }
@@ -140,10 +145,12 @@ class UdpSender(
                 sock.send(packet)
 
                 val connected = lastAckAtMs > 0 && (now - lastAckAtMs) <= 1500L
-                _telemetry.value = _telemetry.value.copy(
-                    isConnected = connected,
-                    packetsSent = seq
-                )
+                _telemetry.update {
+                    it.copy(
+                        isConnected = connected,
+                        packetsSent = seq
+                    )
+                }
             } catch (_: Exception) {
                 // Non-blocking transient failure guard
             }

@@ -155,7 +155,7 @@ public static partial class ControlsSiiVerifier
             string expr = match.Groups[2].Value.Trim();
             if (!mixByName.TryGetValue(mixName, out var entry)) return match.Value;
             if (expr.Contains("keyboard.", StringComparison.OrdinalIgnoreCase)) return match.Value;
-            string token = KeyToSiiTokens[entry.Key][0];
+            string token = $"{KeyToSiiTokens[entry.Key][0]}?0";
             string nextExpr = string.IsNullOrWhiteSpace(expr) ? token : $"{expr} | {token}";
             updated++;
             return match.Value.Replace($"`{match.Groups[2].Value}`", $"`{nextExpr}`");

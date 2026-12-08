@@ -121,7 +121,7 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
         "mirrors_toggle": "F2", "advisor_mode": "F3", "light_mirror_adjust": "F4",
         "advisor_nav": "F5", "advisor_job": "F6", "advisor_diag": "F7", "advisor_info": "F8",
         "world_map": "M", "garage_manager": "G", "radio": "R",
-        "cam_interior": "1", "cam_chase": "2", "cam_top": "3", "cam_bumper": "7", "cam_wheel": "8",
+        "cam_interior": "1", "cam_chase": "2", "cam_top": "3", "cam_wheel": "7", "cam_exterior_cycle": "8",
         "look_left": "NUM4", "look_right": "NUM6"
     ]
 
@@ -322,10 +322,29 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
             lastCamera = packet.cameraViewToggle
 
             if let prevGear = lastGear, prevGear != packet.gear {
-                if packet.gear > prevGear {
-                    pulseKeyLocked(mapping.gearUpKey)
-                } else {
-                    pulseKeyLocked(mapping.gearDownKey)
+                func toLinear(_ g: UInt8) -> Int {
+                    switch g {
+                    case 1: return 0 // R
+                    case 0: return 1 // P -> N
+                    case 2: return 1 // N
+                    case 3: return 2 // D
+                    default: return 1
+                    }
+                }
+                let diff = toLinear(packet.gear) - toLinear(prevGear)
+                if diff != 0 {
+                    let keyName = diff > 0 ? mapping.gearUpKey : mapping.gearDownKey
+                    let steps = abs(diff)
+                    for stepIdx in 0..<steps {
+                        if stepIdx == 0 {
+                            pulseKeyLocked(keyName)
+                        } else {
+                            let delaySec = 0.10 * Double(stepIdx)
+                            queue.asyncAfter(deadline: .now() + delaySec) { [weak self] in
+                                self?.pulseKeyLocked(keyName)
+                            }
+                        }
+                    }
                 }
             }
             lastGear = packet.gear

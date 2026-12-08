@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apexdrive.BuildConfig
 import com.apexdrive.R
 import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SteeringInputMode
@@ -98,7 +99,7 @@ fun OnboardingOverlay(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Text(
-                            "APEXDRIVE v2.0",
+                            "APEXDRIVE v${BuildConfig.VERSION_NAME}",
                             color = ApexPalette.AmberGlow,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,

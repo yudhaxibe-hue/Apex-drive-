@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.apexdrive.core.haptics.AndroidHapticFeedbackManager
 import com.apexdrive.core.haptics.HapticSettings
 import com.apexdrive.core.model.*
@@ -36,8 +37,13 @@ import com.apexdrive.feature.onboarding.OnboardingOverlay
 import com.apexdrive.feature.settings.SteeringSettingsScreen
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class MainActivity : ComponentActivity(), SensorEventListener {
 
@@ -62,11 +68,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val externalCalibrationTickState = mutableIntStateOf(0)
     private val showOnboardingState = mutableStateOf(false)
     private val currentHostState = mutableStateOf("")
+    private val secondaryControlsState = mutableStateOf(SecondaryControlsState())
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
         val parsed = HostDiscoveryClient.parsePairUri(raw) ?: return@registerForActivityResult
-        applyHostConnection(parsed.bestIp, parsed.udpPort)
+        connectFromPairUri(parsed)
+        getSharedPreferences("apexdrive_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("onboarding_done_v2", true).apply()
         showOnboardingState.value = false
     }
 
@@ -162,6 +171,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             hostDiscovery.scanNow(timeoutMs = 2000L) { single ->
                 applyHostConnection(single.bestIp, single.udpPort)
             }
+        } else {
+            val cached = currentHostState.value
+            lifecycleScope.launch {
+                val reachable = withContext(Dispatchers.IO) {
+                    runCatching {
+                        Socket().use { s ->
+                            s.connect(InetSocketAddress(cached, 53537), 500)
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+                if (!reachable) {
+                    hostDiscovery.scanNow(timeoutMs = 2000L) { single ->
+                        applyHostConnection(single.bestIp, single.udpPort)
+                    }
+                }
+            }
         }
         updateManager.checkForUpdates(silentIfUpToDate = true)
 
@@ -183,7 +209,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val onboardingVisible by remember { showOnboardingState }
 
                 var latestControllerState by remember { mutableStateOf(ControllerState.neutral()) }
-                var latestSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+                val latestSecondaryState by remember { secondaryControlsState }
                 var activeSteeringSettings by remember { mutableStateOf(steeringEngine.settings) }
 
                 // Continuous 60 Hz UDP telemetry transmission
@@ -192,12 +218,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         udpSender.sendState(latestControllerState, latestSecondaryState)
                         delay(16L)
                     }
-                }
-
-                // Trigger Android package installer when ReadyToInstall arrives
-                LaunchedEffect(updateState) {
-                    val ready = updateState as? UpdateState.ReadyToInstall ?: return@LaunchedEffect
-                    updateManager.launchInstallerIntent(ready.apkFile)
                 }
 
                 ApexDriveShellScreen(
@@ -216,6 +236,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     ets2Client = ets2Client,
                     layoutStore = dashLayoutStore,
                     unitPreferences = units,
+                    secondaryStateOverride = latestSecondaryState,
+                    onSecondaryStateChanged = { secondaryControlsState.value = it },
                     onUnitsChanged = { nextUnits ->
                         unitPreferencesState.value = nextUnits
                         prefs.edit().putBoolean("units_imperial", nextUnits.speed == SpeedUnit.MPH).apply()
@@ -233,7 +255,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     onStateUpdated = { state, secondary ->
                         latestControllerState = state
-                        latestSecondaryState = secondary
+                        secondaryControlsState.value = secondary
                         udpSender.sendState(state, secondary)
                     },
                     onOpenSettings = {
@@ -368,10 +390,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun handlePairIntent(intent: Intent?) {
         val uriStr = intent?.dataString ?: return
         val parsed = HostDiscoveryClient.parsePairUri(uriStr) ?: return
-        applyHostConnection(parsed.bestIp, parsed.udpPort)
+        connectFromPairUri(parsed)
         getSharedPreferences("apexdrive_prefs", Context.MODE_PRIVATE)
             .edit().putBoolean("onboarding_done_v2", true).apply()
         showOnboardingState.value = false
+    }
+
+    private fun connectFromPairUri(parsed: com.apexdrive.core.transport.DiscoveredHost) {
+        applyHostConnection(parsed.bestIp, parsed.udpPort)
+        if (parsed.ips.size > 1) {
+            lifecycleScope.launch {
+                val fastest = hostDiscovery.probeFastestReachableIp(parsed.ips, parsed.telemetryPort)
+                if (!fastest.isNullOrBlank() && fastest != currentHostState.value) {
+                    applyHostConnection(fastest, parsed.udpPort)
+                }
+            }
+        }
     }
 
     private fun applyHostConnection(host: String, udpPort: Int) {
@@ -453,8 +487,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         lifecyclePauseTokenState.intValue += 1
         hapticManager.pauseAndCancel()
         val neutral = ControllerState.neutral().copy(calibrationValid = steeringEngine.isCalibrated)
-        val neutralSecondary = SecondaryControlsState()
-        udpSender.sendState(neutral, neutralSecondary)
+        val pausedSecondary = ControllerStateMachine.reduce(
+            secondaryControlsState.value,
+            ControllerAction.LifecyclePause
+        )
+        secondaryControlsState.value = pausedSecondary
+        udpSender.sendState(neutral, pausedSecondary)
     }
 
     override fun onSensorChanged(event: SensorEvent?) {

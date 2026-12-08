@@ -14,6 +14,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 
 data class DiscoveredHost(
@@ -108,10 +109,30 @@ class HostDiscoveryClient(private val context: Context) {
                 DatagramSocket().use { sock ->
                     sock.broadcast = true
                     sock.soTimeout = 350
-                    val targets = listOf("255.255.255.255", "192.168.1.255", "192.168.0.255")
-                    for (t in targets) {
+                    val targets = linkedSetOf<InetAddress>()
+                    try {
+                        targets += InetAddress.getByName("255.255.255.255")
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        val ifaces = NetworkInterface.getNetworkInterfaces()
+                        while (ifaces != null && ifaces.hasMoreElements()) {
+                            val iface = ifaces.nextElement()
+                            if (!iface.isUp || iface.isLoopback) continue
+                            for (ifAddr in iface.interfaceAddresses) {
+                                ifAddr.broadcast?.let { targets += it }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    for (fallback in listOf("192.168.1.255", "192.168.0.255")) {
                         try {
-                            val addr = InetAddress.getByName(t)
+                            targets += InetAddress.getByName(fallback)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    for (addr in targets) {
+                        try {
                             sock.send(DatagramPacket(probeBytes, probeBytes.size, addr, 53538))
                         } catch (_: Exception) {
                         }

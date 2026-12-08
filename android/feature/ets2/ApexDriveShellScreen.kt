@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,10 @@ fun ApexDriveShellScreen(
     ets2Client: Ets2TelemetryClient,
     layoutStore: ApexDashLayoutStore,
     unitPreferences: UnitPreferences = UnitPreferences(),
+    initialMode: ApexDriveMode = ApexDriveMode.DRIVE,
+    initialBanner: String? = null,
+    secondaryStateOverride: SecondaryControlsState? = null,
+    onSecondaryStateChanged: ((SecondaryControlsState) -> Unit)? = null,
     onUnitsChanged: (UnitPreferences) -> Unit = {},
     onQuickCalibrate: () -> Unit = {},
     onInputModeSelected: (SteeringInputMode) -> Unit = {},
@@ -79,9 +86,31 @@ fun ApexDriveShellScreen(
     val clientBanner by ets2Client.statusBanner.collectAsState()
     val incomingDash by ets2Client.incomingDashJson.collectAsState()
 
-    var activeMode by remember { mutableStateOf(ApexDriveMode.DRIVE) }
+    var activeMode by remember { mutableStateOf(initialMode) }
     var autoSwitchedOnce by remember { mutableStateOf(false) }
-    var localBanner by remember { mutableStateOf<String?>(null) }
+    var localBanner by remember { mutableStateOf(initialBanner) }
+    var internalSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+    val activeSecondaryState = secondaryStateOverride ?: internalSecondaryState
+    fun updateSecondaryState(next: SecondaryControlsState) {
+        if (secondaryStateOverride != null && onSecondaryStateChanged != null) {
+            onSecondaryStateChanged(next)
+        } else {
+            internalSecondaryState = next
+            onSecondaryStateChanged?.invoke(next)
+        }
+    }
+
+    LaunchedEffect(activeMode) {
+        if (activeMode != ApexDriveMode.DRIVE && activeMode != ApexDriveMode.HYBRID) {
+            val pausedSecondary = ControllerStateMachine.reduce(activeSecondaryState, ControllerAction.LifecyclePause)
+            updateSecondaryState(pausedSecondary)
+            hapticController.pauseAndCancel()
+            onStateUpdated(
+                ControllerState.neutral().copy(calibrationValid = steeringEngine.isCalibrated),
+                pausedSecondary
+            )
+        }
+    }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -393,6 +422,8 @@ fun ApexDriveShellScreen(
                             hapticController = hapticController,
                             vehicleSpeedKmh = speedKmh,
                             showStatusPill = false,
+                            secondaryStateOverride = activeSecondaryState,
+                            onSecondaryStateChanged = ::updateSecondaryState,
                             onStateUpdated = onStateUpdated,
                             onOpenSettings = onOpenSettings,
                             onInputModeSelected = onInputModeSelected,
@@ -413,6 +444,8 @@ fun ApexDriveShellScreen(
                             pendingButtons = pendingButtons,
                             units = unitPreferences,
                             ets2Client = ets2Client,
+                            secondaryStateOverride = activeSecondaryState,
+                            onSecondaryStateChanged = ::updateSecondaryState,
                             onStateUpdated = onStateUpdated,
                             onOpenAllButtons = { activeMode = ApexDriveMode.BUTTONS },
                             onBlockedBanner = { localBanner = it },
@@ -469,6 +502,8 @@ fun Ets2HybridCockpitView(
     pendingButtons: Set<String>,
     units: UnitPreferences,
     ets2Client: Ets2TelemetryClient,
+    secondaryStateOverride: SecondaryControlsState? = null,
+    onSecondaryStateChanged: ((SecondaryControlsState) -> Unit)? = null,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenAllButtons: () -> Unit,
     onBlockedBanner: (String) -> Unit,
@@ -476,7 +511,16 @@ fun Ets2HybridCockpitView(
 ) {
     var brakeValue by remember { mutableFloatStateOf(0.0f) }
     var gasValue by remember { mutableFloatStateOf(0.0f) }
-    var secondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+    var internalSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+    val secondaryState = secondaryStateOverride ?: internalSecondaryState
+    fun updateSecondaryState(next: SecondaryControlsState) {
+        if (secondaryStateOverride != null && onSecondaryStateChanged != null) {
+            onSecondaryStateChanged(next)
+        } else {
+            internalSecondaryState = next
+            onSecondaryStateChanged?.invoke(next)
+        }
+    }
     var touchWheelNormalized by remember(steeringSettings.inputMode) { mutableFloatStateOf(0.0f) }
     var buttonLeftHeld by remember(steeringSettings.inputMode) { mutableStateOf(false) }
     var buttonRightHeld by remember(steeringSettings.inputMode) { mutableStateOf(false) }
@@ -511,7 +555,7 @@ fun Ets2HybridCockpitView(
             buttonLeftHeld = false
             buttonRightHeld = false
             buttonSteerNormalized = 0f
-            secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause)
+            updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause))
             hapticController.pauseAndCancel()
         }
     }
@@ -533,6 +577,36 @@ fun Ets2HybridCockpitView(
             )
             SteeringInputMode.TOUCH_WHEEL -> steeringEngine.processManualInput(touchWheelNormalized, vehicleSpeedKmh = speedKmh)
             SteeringInputMode.STEER_BUTTONS -> steeringEngine.processManualInput(buttonSteerNormalized, vehicleSpeedKmh = speedKmh)
+        }
+    }
+
+    LaunchedEffect(
+        processedSteering.rawAngleDegrees,
+        processedSteering.visualWheelDegrees,
+        processedSteering.isCalibrationValid,
+        steeringSettings.inputMode
+    ) {
+        if (steeringSettings.inputMode == SteeringInputMode.GYRO) {
+            hapticController.onSteeringUpdated(
+                rawAngleDegrees = processedSteering.rawAngleDegrees,
+                visualWheelDegrees = processedSteering.visualWheelDegrees,
+                maxAngleDegrees = steeringSettings.maxAngleDegrees,
+                deadZoneDegrees = steeringSettings.effectiveDeadZoneDegrees(),
+                isCalibrated = processedSteering.isCalibrationValid
+            )
+        }
+    }
+
+    LaunchedEffect(processedSteering.rawAngleDegrees, secondaryState.turnIndicator) {
+        val next = ControllerStateMachine.reduce(
+            secondaryState,
+            ControllerAction.CheckAutoCancel(processedSteering.rawAngleDegrees)
+        )
+        if (next != secondaryState) {
+            if (secondaryState.turnIndicator != TurnIndicatorState.OFF && next.turnIndicator == TurnIndicatorState.OFF) {
+                hapticController.triggerTactileControl(TactileControlType.TURN_SIGNAL)
+            }
+            updateSecondaryState(next)
         }
     }
 
@@ -558,7 +632,7 @@ fun Ets2HybridCockpitView(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .fillMaxSize()
             .background(ApexPalette.MatteGridBg)
@@ -567,7 +641,7 @@ fun Ets2HybridCockpitView(
         // Left: Brake Pedal + Turn L + Paddle -
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxHeight()
         ) {
             AnalogPedalView(
@@ -576,7 +650,7 @@ fun Ets2HybridCockpitView(
                 resetToken = lifecyclePauseToken,
                 onValueChanged = { v -> brakeValue = v },
                 onHapticSample = { v, eng -> hapticController.onPedalUpdated(HapticPedalId.BRAKE, v, eng) },
-                modifier = Modifier.width(66.dp).fillMaxHeight(0.84f)
+                modifier = Modifier.width(52.dp).fillMaxHeight(0.84f).testTag("hybrid_brake_pedal")
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -586,15 +660,15 @@ fun Ets2HybridCockpitView(
                 TurnIndicatorButton(
                     isRightArrow = false,
                     isActive = secondaryState.turnIndicatorLeft,
-                    onToggle = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.ToggleLeftIndicator) },
-                    sizeDp = 42.dp
+                    onToggle = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ToggleLeftIndicator)) },
+                    sizeDp = 48.dp
                 )
                 PaddleShifterView(
                     isPlusSide = false,
                     isActive = secondaryState.paddleMinusActive,
-                    onPress = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddleMinus) },
-                    onRelease = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddleMinus) },
-                    modifier = Modifier.width(34.dp).height(94.dp)
+                    onPress = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddleMinus)) },
+                    onRelease = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddleMinus)) },
+                    modifier = Modifier.width(34.dp).height(88.dp)
                 )
             }
         }
@@ -602,31 +676,63 @@ fun Ets2HybridCockpitView(
         // Center-Left: Steering Wheel / Touch Wheel / Steer Keys
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.width(148.dp).fillMaxHeight()
+            modifier = Modifier.width(134.dp).fillMaxHeight()
         ) {
             if (steeringSettings.inputMode == SteeringInputMode.STEER_BUTTONS) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SteerButtonPad(
                             isRight = false,
                             isPressed = buttonLeftHeld,
                             onPress = { buttonLeftHeld = true },
                             onRelease = { buttonLeftHeld = false },
-                            modifier = Modifier.width(68.dp).height(98.dp)
+                            modifier = Modifier.width(64.dp).height(92.dp)
                         )
                         SteerButtonPad(
                             isRight = true,
                             isPressed = buttonRightHeld,
                             onPress = { buttonRightHeld = true },
                             onRelease = { buttonRightHeld = false },
-                            modifier = Modifier.width(68.dp).height(98.dp)
+                            modifier = Modifier.width(64.dp).height(92.dp)
                         )
+                    }
+                    val currentSecondaryState by rememberUpdatedState(secondaryState)
+                    val currentUpdateSecondaryState by rememberUpdatedState<(SecondaryControlsState) -> Unit> { next ->
+                        updateSecondaryState(next)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (secondaryState.hornActive) Color(0xFF3E1818) else ApexPalette.SlateSurface)
+                            .border(1.2.dp, if (secondaryState.hornActive) ApexPalette.RedAlert else ApexPalette.BrushedBezel, RoundedCornerShape(10.dp))
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    hapticController.triggerTactileControl(TactileControlType.HORN)
+                                    currentUpdateSecondaryState(ControllerStateMachine.reduce(currentSecondaryState, ControllerAction.PressHorn))
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.find { it.id == down.id }
+                                            if (change == null || !change.pressed) break
+                                        }
+                                    } finally {
+                                        currentUpdateSecondaryState(ControllerStateMachine.reduce(currentSecondaryState, ControllerAction.ReleaseHorn))
+                                    }
+                                }
+                            }
+                    ) {
+                        Text("HORN", color = ApexPalette.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                     }
                     SteeringTrimBar(
                         normalizedSteering = processedSteering.normalizedSteering,
                         isCalibrated = true,
                         onRecalibrate = { buttonSteerNormalized = 0f },
-                        widthDp = 136.dp
+                        widthDp = 132.dp
                     )
                 }
             } else {
@@ -635,12 +741,16 @@ fun Ets2HybridCockpitView(
                         steeringAngleDegrees = processedSteering.visualWheelDegrees,
                         maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
                         isHornActive = secondaryState.hornActive,
-                        onHornPress = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.PressHorn) },
-                        onHornRelease = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleaseHorn) },
+                        onHornPress = {
+                            hapticController.triggerTactileControl(TactileControlType.HORN)
+                            updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.PressHorn))
+                        },
+                        onHornRelease = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleaseHorn)) },
                         touchWheelEnabled = steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL,
                         touchSelfCenter = steeringSettings.touchSelfCenterOnRelease,
+                        resetTick = combinedCalTick + lifecyclePauseToken,
                         onTouchWheelNormalized = { touchWheelNormalized = it },
-                        wheelSize = 142.dp
+                        wheelSize = 130.dp
                     )
                     SteeringTrimBar(
                         normalizedSteering = processedSteering.normalizedSteering,
@@ -653,7 +763,7 @@ fun Ets2HybridCockpitView(
                                 touchWheelNormalized = 0f
                             }
                         },
-                        widthDp = 138.dp
+                        widthDp = 132.dp
                     )
                 }
             }
@@ -662,15 +772,15 @@ fun Ets2HybridCockpitView(
         // Center Telemetry & Quick Cab Keys Column
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.weight(1f).fillMaxHeight()
+            modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_center_col")
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(1f).fillMaxHeight())
-                DigitalTileWidget("SPEED", "speedMps", telemetry, units, ets2Client.getMinMax("speedMps"), modifier = Modifier.weight(0.9f).fillMaxHeight())
-                DigitalTileWidget("FUEL", "fuelLiters", telemetry, units, ets2Client.getMinMax("fuelLiters"), accentColor = ApexPalette.AmberGlow, warnThreshold = 80f, warnBelow = true, modifier = Modifier.weight(0.8f).fillMaxHeight())
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_gear_tile"))
+                DigitalTileWidget("SPEED", "speedMps", telemetry, units, ets2Client.getMinMax("speedMps"), modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_speed_tile"))
+                DigitalTileWidget("FUEL", "fuelLiters", telemetry, units, ets2Client.getMinMax("fuelLiters"), accentColor = ApexPalette.AmberGlow, warnThreshold = 80f, warnBelow = true, modifier = Modifier.weight(0.95f).fillMaxHeight().testTag("hybrid_fuel_tile"))
             }
             TelltaleBarWidget(telemetry = telemetry, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.height(62.dp).fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.height(54.dp).fillMaxWidth().testTag("hybrid_quick_row")) {
                 val quickIds = listOf("light_mode", "hazard", "cruise_toggle", "engine_crank")
                 quickIds.forEach { aid ->
                     Ets2KeymapCatalog.byId[aid]?.let { def ->
@@ -681,7 +791,8 @@ fun Ets2HybridCockpitView(
                             telemetryClient = ets2Client,
                             haptics = hapticController,
                             onBlockedFeedback = onBlockedBanner,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
+                            minTouchSize = 48.dp,
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_quick_$aid")
                         )
                     }
                 }
@@ -690,20 +801,22 @@ fun Ets2HybridCockpitView(
                     modifier = Modifier
                         .weight(0.9f)
                         .fillMaxHeight()
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(ApexPalette.SlateSurface)
                         .border(1.5.dp, ApexPalette.CyanTelemetry, RoundedCornerShape(10.dp))
                         .clickable { onOpenAllButtons() }
+                        .testTag("hybrid_all_keys_btn")
                 ) {
                     Text("ALL 58\nKEYS", color = ApexPalette.CyanTelemetry, fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
             }
         }
 
-        // Right: Turn R + Paddle + Gear + Gas Pedal
+        // Right: Gear + Turn R + Paddle + + Gas Pedal
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxHeight()
         ) {
             Column(
@@ -711,29 +824,30 @@ fun Ets2HybridCockpitView(
                 verticalArrangement = Arrangement.SpaceEvenly,
                 modifier = Modifier.fillMaxHeight()
             ) {
+                GearSelector(
+                    activeGear = secondaryState.gear,
+                    onGearSelected = { g ->
+                        updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.SelectGear(g)))
+                        hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
+                    },
+                    scale = 0.72f,
+                    modifier = Modifier.testTag("hybrid_gear_selector")
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GearSelector(
-                        activeGear = secondaryState.gear,
-                        onGearSelected = { g ->
-                            secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.SelectGear(g))
-                            hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
-                        },
-                        scale = 0.72f
-                    )
                     TurnIndicatorButton(
                         isRightArrow = true,
                         isActive = secondaryState.turnIndicatorRight,
-                        onToggle = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.ToggleRightIndicator) },
-                        sizeDp = 42.dp
+                        onToggle = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ToggleRightIndicator)) },
+                        sizeDp = 48.dp
+                    )
+                    PaddleShifterView(
+                        isPlusSide = true,
+                        isActive = secondaryState.paddlePlusActive,
+                        onPress = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddlePlus)) },
+                        onRelease = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddlePlus)) },
+                        modifier = Modifier.width(34.dp).height(84.dp)
                     )
                 }
-                PaddleShifterView(
-                    isPlusSide = true,
-                    isActive = secondaryState.paddlePlusActive,
-                    onPress = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddlePlus) },
-                    onRelease = { secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddlePlus) },
-                    modifier = Modifier.width(34.dp).height(94.dp)
-                )
             }
             AnalogPedalView(
                 pedalType = PedalType.ACCELERATOR,
@@ -741,7 +855,7 @@ fun Ets2HybridCockpitView(
                 resetToken = lifecyclePauseToken,
                 onValueChanged = { v -> gasValue = v },
                 onHapticSample = { v, eng -> hapticController.onPedalUpdated(HapticPedalId.ACCELERATOR, v, eng) },
-                modifier = Modifier.width(66.dp).fillMaxHeight(0.84f)
+                modifier = Modifier.width(52.dp).fillMaxHeight(0.84f).testTag("hybrid_gas_pedal")
             )
         }
     }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,8 @@ fun DashboardCockpitScreen(
     hapticController: HapticFeedbackController = NoOpHapticFeedbackController,
     vehicleSpeedKmh: Float = 0f,
     showStatusPill: Boolean = false,
+    secondaryStateOverride: SecondaryControlsState? = null,
+    onSecondaryStateChanged: ((SecondaryControlsState) -> Unit)? = null,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
     onInputModeSelected: ((SteeringInputMode) -> Unit)? = null,
@@ -62,7 +67,16 @@ fun DashboardCockpitScreen(
 ) {
     var brakeValue by remember { mutableFloatStateOf(0.0f) }
     var gasValue by remember { mutableFloatStateOf(0.0f) }
-    var secondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+    var internalSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+    val secondaryState = secondaryStateOverride ?: internalSecondaryState
+    fun updateSecondaryState(next: SecondaryControlsState) {
+        if (secondaryStateOverride != null && onSecondaryStateChanged != null) {
+            onSecondaryStateChanged(next)
+        } else {
+            internalSecondaryState = next
+            onSecondaryStateChanged?.invoke(next)
+        }
+    }
     var calibrationTick by remember { mutableIntStateOf(0) }
     var touchWheelNormalized by remember(steeringSettings.inputMode) { mutableFloatStateOf(0.0f) }
     var buttonLeftHeld by remember(steeringSettings.inputMode) { mutableStateOf(false) }
@@ -105,7 +119,7 @@ fun DashboardCockpitScreen(
             buttonLeftHeld = false
             buttonRightHeld = false
             buttonSteerNormalized = 0f
-            secondaryState = ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause)
+            updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.LifecyclePause))
             hapticController.pauseAndCancel()
         }
     }
@@ -161,7 +175,7 @@ fun DashboardCockpitScreen(
             if (secondaryState.turnIndicator != TurnIndicatorState.OFF && next.turnIndicator == TurnIndicatorState.OFF) {
                 hapticController.triggerTactileControl(TactileControlType.TURN_SIGNAL)
             }
-            secondaryState = next
+            updateSecondaryState(next)
         }
         wasAutoCancelArmed = next.autoCancelArmed
     }
@@ -189,7 +203,7 @@ fun DashboardCockpitScreen(
     fun dispatch(action: ControllerAction) {
         val prev = secondaryState
         val next = ControllerStateMachine.reduce(prev, action)
-        secondaryState = next
+        updateSecondaryState(next)
         when (action) {
             is ControllerAction.SelectGear ->
                 hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, changed = (next.gear != prev.gear))
@@ -309,6 +323,7 @@ fun DashboardCockpitScreen(
                 .testTag("brake_pedal")
         )
 
+        val gasLeft = (cx + 314.dp * s).coerceAtMost(w - pedalWidth - 8.dp)
         AnalogPedalView(
             pedalType = PedalType.ACCELERATOR,
             pedalSettings = acceleratorSettings,
@@ -316,7 +331,7 @@ fun DashboardCockpitScreen(
             onValueChanged = { value -> gasValue = value },
             onHapticSample = { value, engaged -> hapticController.onPedalUpdated(HapticPedalId.ACCELERATOR, value, engaged) },
             modifier = Modifier
-                .offset(x = (cx + 314.dp * s).coerceAtMost(w - pedalWidth - 8.dp), y = pedalTop)
+                .offset(x = gasLeft, y = pedalTop)
                 .width(pedalWidth)
                 .height(pedalHeight)
                 .testTag("gas_pedal")
@@ -338,6 +353,7 @@ fun DashboardCockpitScreen(
                     onHornRelease = { dispatch(ControllerAction.ReleaseHorn) },
                     touchWheelEnabled = steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL,
                     touchSelfCenter = steeringSettings.touchSelfCenterOnRelease,
+                    resetTick = combinedCalTick + lifecyclePauseToken,
                     onTouchWheelNormalized = { norm -> touchWheelNormalized = norm },
                     wheelSize = wheelSize,
                     modifier = Modifier
@@ -366,6 +382,9 @@ fun DashboardCockpitScreen(
                 )
 
                 // Compact center horn + angle readout
+                val currentDispatch by rememberUpdatedState<(ControllerAction) -> Unit> { action ->
+                    dispatch(action)
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -380,8 +399,21 @@ fun DashboardCockpitScreen(
                             .clip(CircleShape)
                             .background(if (secondaryState.hornActive) Color(0xFF3E1818) else Color(0xFF21242B))
                             .border(1.5.dp, if (secondaryState.hornActive) ApexPalette.RedAlert else Color(0xFF424754), CircleShape)
-                            .clickable {
-                                dispatch(ControllerAction.PressHorn)
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    currentDispatch(ControllerAction.PressHorn)
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.find { it.id == down.id }
+                                            if (change == null || !change.pressed) break
+                                        }
+                                    } finally {
+                                        currentDispatch(ControllerAction.ReleaseHorn)
+                                    }
+                                }
                             }
                     ) {
                         Text("HORN", color = ApexPalette.TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black)
@@ -522,13 +554,16 @@ fun DashboardCockpitScreen(
                 }
             }
 
-            // Right Inner: P | R | N | D Gear Selector Pod (width ~142s -> fits [cx+162s..cx+304s] leaving 10s gap to Gas!)
+            // Right Inner: P | R | N | D Gear Selector Pod (bounded before Gas pedal even at s < 0.85)
+            val gearScale = if (s < 0.85f) (s * 0.92f).coerceAtLeast(0.66f) else s
+            val gearWidth = (142.dp * gearScale).coerceAtLeast(112.dp)
+            val gearX = minOf(cx + (162.dp * s), gasLeft - gearWidth - 8.dp)
             GearSelector(
                 activeGear = secondaryState.gear,
                 onGearSelected = { gear -> dispatch(ControllerAction.SelectGear(gear)) },
-                scale = s,
+                scale = gearScale,
                 modifier = Modifier
-                    .offset(x = cx + (162.dp * s), y = 70.dp * s)
+                    .offset(x = gearX, y = 70.dp * s)
                     .testTag("gear_selector")
             )
 

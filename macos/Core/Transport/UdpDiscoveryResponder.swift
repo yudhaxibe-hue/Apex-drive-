@@ -47,11 +47,13 @@ public final class UdpDiscoveryResponder: @unchecked Sendable {
     private func handleProbeConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
         connection.receiveMessage { [weak self] data, _, _, _ in
-            defer { connection.cancel() }
             guard let self = self,
                   let data = data,
                   let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  text.hasPrefix("APEX_DISCOVER") else { return }
+                  text.hasPrefix("APEX_DISCOVER") else {
+                connection.cancel()
+                return
+            }
 
             let ips = self.ipsProvider()
             let hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
@@ -74,7 +76,11 @@ public final class UdpDiscoveryResponder: @unchecked Sendable {
                 "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
             ]
             if let outData = try? JSONSerialization.data(withJSONObject: payload) {
-                connection.send(content: outData, completion: .contentProcessed { _ in })
+                connection.send(content: outData, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            } else {
+                connection.cancel()
             }
         }
     }

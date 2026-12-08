@@ -49,6 +49,7 @@ fun SteeringWheelView(
     onHornRelease: () -> Unit,
     touchWheelEnabled: Boolean = false,
     touchSelfCenter: Boolean = true,
+    resetTick: Int = 0,
     onTouchWheelNormalized: ((Float) -> Unit)? = null,
     wheelSize: Dp = 232.dp,
     modifier: Modifier = Modifier
@@ -62,6 +63,12 @@ fun SteeringWheelView(
 
     var rimAngleDeg by remember(touchWheelEnabled) { mutableFloatStateOf(0f) }
     var isDraggingRim by remember { mutableStateOf(false) }
+
+    LaunchedEffect(resetTick) {
+        if (resetTick > 0) {
+            rimAngleDeg = 0f
+        }
+    }
 
     // Smoothly return Touch Wheel to center when released
     LaunchedEffect(touchWheelEnabled, touchSelfCenter, isDraggingRim) {

@@ -1,22 +1,32 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ApexDrive.Windows.Transport;
 
 /// <summary>
-/// Lightweight built-in WebSocket + static HTTP server for Windows:
-/// - ws://+:53536/  (56-byte APEX binary driving stream + 12-byte ACK1 reply)
-/// - ws://+:53537/  (30 Hz telemetry JSON out + button-box events/ACKs in)
-/// - http://+:5173/ (serves web/dist mobile cockpit & dashboard)
+/// Lightweight built-in TcpListener-based HTTP + RFC-6455 WebSocket server for Windows.
+/// Uses TcpListener(IPAddress.Any, port) so standard (non-Administrator) users can start
+/// without netsh urlacl reservations:
+/// - ws://0.0.0.0:53536/  (56-byte APEX binary driving stream + 12-byte ACK1 reply)
+/// - ws://0.0.0.0:53537/  (30 Hz telemetry JSON out + button-box events/ACKs in)
+/// - http://0.0.0.0:5173/ (serves web/dist mobile cockpit & dashboard + /api/dash)
 /// </summary>
-public sealed class WebSocketServerHost : IDisposable
+public sealed partial class WebSocketServerHost : IDisposable
 {
-    private readonly HttpListener _wsDrivingListener = new();
-    private readonly HttpListener _wsTelemetryListener = new();
-    private readonly HttpListener _httpStaticListener = new();
+    private const string WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+    [GeneratedRegex("^[a-zA-Z0-9_-]+$", RegexOptions.Compiled)]
+    private static partial Regex ValidDashIdRegex();
+
+    private readonly TcpListener _wsDrivingListener = new(IPAddress.Any, 53536);
+    private readonly TcpListener _wsTelemetryListener = new(IPAddress.Any, 53537);
+    private readonly TcpListener _httpStaticListener = new(IPAddress.Any, 5173);
     private readonly ConcurrentDictionary<Guid, (WebSocket Socket, SemaphoreSlim Lock)> _telemetryClients = new();
     private readonly ConcurrentDictionary<string, string> _sharedDashboards = new();
     private readonly string _dashStoreDir;
@@ -36,9 +46,6 @@ public sealed class WebSocketServerHost : IDisposable
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ApexDrive", "Dashboards");
         try { Directory.CreateDirectory(_dashStoreDir); } catch { }
-        _wsDrivingListener.Prefixes.Add("http://+:53536/");
-        _wsTelemetryListener.Prefixes.Add("http://+:53537/");
-        _httpStaticListener.Prefixes.Add("http://+:5173/");
     }
 
     public void Start()
@@ -48,14 +55,11 @@ public sealed class WebSocketServerHost : IDisposable
 
         _wsDrivingListener.Start();
         _wsTelemetryListener.Start();
-        if (Directory.Exists(_staticRoot))
-        {
-            _httpStaticListener.Start();
-            _ = AcceptStaticLoopAsync(_cts.Token);
-        }
+        _httpStaticListener.Start();
 
         _ = AcceptWsLoopAsync(_wsDrivingListener, isDriving: true, _cts.Token);
         _ = AcceptWsLoopAsync(_wsTelemetryListener, isDriving: false, _cts.Token);
+        _ = AcceptStaticLoopAsync(_cts.Token);
     }
 
     public void Stop()
@@ -66,7 +70,7 @@ public sealed class WebSocketServerHost : IDisposable
 
         foreach (var (_, entry) in _telemetryClients)
         {
-            try { entry.Socket.Abort(); entry.Socket.Dispose(); entry.Lock.Dispose(); } catch { }
+            try { entry.Socket.Abort(); entry.Socket.Dispose(); } catch { }
         }
         _telemetryClients.Clear();
 
@@ -102,32 +106,60 @@ public sealed class WebSocketServerHost : IDisposable
             }
             finally
             {
-                if (acquired) entry.Lock.Release();
+                if (acquired)
+                {
+                    try { entry.Lock.Release(); } catch (ObjectDisposedException) { }
+                }
             }
         }
     }
 
-    private async Task AcceptWsLoopAsync(HttpListener listener, bool isDriving, CancellationToken ct)
+    private async Task AcceptWsLoopAsync(TcpListener listener, bool isDriving, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested && listener.IsListening)
+        while (!ct.IsCancellationRequested)
         {
             try
             {
-                var ctx = await listener.GetContextAsync().ConfigureAwait(false);
-                if (!ctx.Request.IsWebSocketRequest)
-                {
-                    ctx.Response.StatusCode = 400;
-                    ctx.Response.Close();
-                    continue;
-                }
-
-                var wsCtx = await ctx.AcceptWebSocketAsync(null).ConfigureAwait(false);
-                string remoteIp = ctx.Request.RemoteEndPoint?.Address.ToString() ?? "127.0.0.1";
-                _ = HandleWebSocketClientAsync(wsCtx.WebSocket, remoteIp, isDriving, ct);
+                TcpClient client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                client.NoDelay = true;
+                _ = HandleWsTcpClientAsync(client, isDriving, ct);
             }
             catch (OperationCanceledException) { break; }
-            catch (HttpListenerException) { break; }
+            catch (SocketException) when (ct.IsCancellationRequested) { break; }
             catch { }
+        }
+    }
+
+    private async Task HandleWsTcpClientAsync(TcpClient client, bool isDriving, CancellationToken ct)
+    {
+        string remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "127.0.0.1";
+        NetworkStream stream = client.GetStream();
+        try
+        {
+            var req = await ReadHttpRequestHeadersAsync(stream, ct).ConfigureAwait(false);
+            if (req is null || !req.Headers.TryGetValue("sec-websocket-key", out string? wsKey) || string.IsNullOrWhiteSpace(wsKey))
+            {
+                await WriteHttpResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Expected WebSocket upgrade")).ConfigureAwait(false);
+                return;
+            }
+
+            string acceptKey = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(wsKey.Trim() + WebSocketGuid)));
+            string upgradeResponse =
+                "HTTP/1.1 101 Switching Protocols\r\n" +
+                "Upgrade: websocket\r\n" +
+                "Connection: Upgrade\r\n" +
+                $"Sec-WebSocket-Accept: {acceptKey}\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(upgradeResponse), ct).ConfigureAwait(false);
+            await stream.FlushAsync(ct).ConfigureAwait(false);
+
+            using WebSocket ws = WebSocket.CreateFromStream(stream, isServer: true, subProtocol: null, keepAliveInterval: TimeSpan.FromSeconds(15));
+            await HandleWebSocketClientAsync(ws, remoteIp, isDriving, ct).ConfigureAwait(false);
+        }
+        catch { }
+        finally
+        {
+            try { stream.Dispose(); } catch { }
+            try { client.Dispose(); } catch { }
         }
     }
 
@@ -141,7 +173,7 @@ public sealed class WebSocketServerHost : IDisposable
             TelemetryClientConnected?.Invoke();
         }
 
-        byte[] buffer = new byte[4096];
+        byte[] buffer = new byte[8192];
         try
         {
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -154,13 +186,16 @@ public sealed class WebSocketServerHost : IDisposable
                     byte[] payload = buffer.AsSpan(0, result.Count).ToArray();
                     BinaryDrivingMessageReceived?.Invoke(payload, remoteIp, async ack =>
                     {
-                        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        bool acquired = false;
                         try
                         {
+                            await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                            acquired = true;
                             if (ws.State == WebSocketState.Open)
                                 await ws.SendAsync(ack, WebSocketMessageType.Binary, true, CancellationToken.None).ConfigureAwait(false);
                         }
-                        finally { sendLock.Release(); }
+                        catch (ObjectDisposedException) { }
+                        finally { if (acquired) try { sendLock.Release(); } catch (ObjectDisposedException) { } }
                     });
                 }
                 else if (!isDriving && result.MessageType == WebSocketMessageType.Text)
@@ -168,13 +203,16 @@ public sealed class WebSocketServerHost : IDisposable
                     string text = Encoding.UTF8.GetString(buffer, 0, result.Count);
                     TelemetryButtonMessageReceived?.Invoke(text, remoteIp, async reply =>
                     {
-                        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        bool acquired = false;
                         try
                         {
+                            await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                            acquired = true;
                             if (ws.State == WebSocketState.Open)
                                 await ws.SendAsync(Encoding.UTF8.GetBytes(reply), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
                         }
-                        finally { sendLock.Release(); }
+                        catch (ObjectDisposedException) { }
+                        finally { if (acquired) try { sendLock.Release(); } catch (ObjectDisposedException) { } }
                     });
                 }
             }
@@ -184,53 +222,74 @@ public sealed class WebSocketServerHost : IDisposable
         {
             _telemetryClients.TryRemove(id, out _);
             try { ws.Dispose(); } catch { }
-            if (isDriving) try { sendLock.Dispose(); } catch { }
+            try { sendLock.Dispose(); } catch { }
         }
     }
 
     private async Task AcceptStaticLoopAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested && _httpStaticListener.IsListening)
+        while (!ct.IsCancellationRequested)
         {
             try
             {
-                var ctx = await _httpStaticListener.GetContextAsync().ConfigureAwait(false);
-                _ = Task.Run(() => ServeStaticFile(ctx), ct);
+                TcpClient client = await _httpStaticListener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                _ = HandleHttpClientAsync(client, ct);
             }
-            catch { break; }
+            catch (OperationCanceledException) { break; }
+            catch (SocketException) when (ct.IsCancellationRequested) { break; }
+            catch { }
         }
     }
 
-    private void ServeStaticFile(HttpListenerContext ctx)
+    private async Task HandleHttpClientAsync(TcpClient client, CancellationToken ct)
     {
+        using var _ = client;
+        await using NetworkStream stream = client.GetStream();
         try
         {
-            string rawPath = ctx.Request.Url?.AbsolutePath ?? "/";
-            if ((rawPath.Equals("/api/dash", StringComparison.OrdinalIgnoreCase) ||
-                 rawPath.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase)) &&
-                ctx.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase))
+            var req = await ReadHttpRequestHeadersAsync(stream, ct).ConfigureAwait(false);
+            if (req is null) return;
+
+            if (req.Method.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
-                HandlePublishDash(ctx);
+                await WriteHttpResponseAsync(stream, 204, "No Content", "text/plain; charset=utf-8", []).ConfigureAwait(false);
                 return;
             }
-            if (rawPath.StartsWith("/api/dash/", StringComparison.OrdinalIgnoreCase) &&
-                ctx.Request.HttpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase))
+
+            string rawPath = req.Path;
+            if ((rawPath.Equals("/api/dash", StringComparison.OrdinalIgnoreCase) ||
+                 rawPath.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase)) &&
+                req.Method.Equals("POST", StringComparison.OrdinalIgnoreCase))
             {
-                HandleGetDash(ctx, rawPath.Substring("/api/dash/".Length));
+                await HandlePublishDashAsync(stream, req, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (rawPath.StartsWith("/api/dash/", StringComparison.OrdinalIgnoreCase) &&
+                req.Method.Equals("GET", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleGetDashAsync(stream, rawPath["/api/dash/".Length..]).ConfigureAwait(false);
+                return;
+            }
+
+            if (!Directory.Exists(_staticRoot))
+            {
+                await WriteHttpResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Static web root missing")).ConfigureAwait(false);
                 return;
             }
 
             string rel = rawPath.TrimStart('/');
             if (string.IsNullOrEmpty(rel)) rel = "index.html";
-            string full = Path.GetFullPath(Path.Combine(_staticRoot, rel));
-            if (!full.StartsWith(Path.GetFullPath(_staticRoot), StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            string rootFull = Path.GetFullPath(_staticRoot);
+            if (!rootFull.EndsWith(Path.DirectorySeparatorChar)) rootFull += Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(Path.Combine(rootFull, rel));
+            if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
             {
-                ctx.Response.StatusCode = 404;
-                ctx.Response.Close();
+                await WriteHttpResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", []).ConfigureAwait(false);
                 return;
             }
 
-            ctx.Response.ContentType = Path.GetExtension(full).ToLowerInvariant() switch
+            string contentType = Path.GetExtension(full).ToLowerInvariant() switch
             {
                 ".html" => "text/html; charset=utf-8",
                 ".js" or ".mjs" => "application/javascript; charset=utf-8",
@@ -240,32 +299,23 @@ public sealed class WebSocketServerHost : IDisposable
                 ".png" => "image/png",
                 _ => "application/octet-stream"
             };
-            ctx.Response.Headers.Add("Access-Control-Allow-Origin", "*");
-            byte[] data = File.ReadAllBytes(full);
-            ctx.Response.ContentLength64 = data.Length;
-            ctx.Response.OutputStream.Write(data, 0, data.Length);
-            ctx.Response.Close();
+            byte[] data = await File.ReadAllBytesAsync(full, ct).ConfigureAwait(false);
+            await WriteHttpResponseAsync(stream, 200, "OK", contentType, data).ConfigureAwait(false);
         }
-        catch
-        {
-            try { ctx.Response.Close(); } catch { }
-        }
+        catch { }
     }
 
-    private void HandlePublishDash(HttpListenerContext ctx)
+    private async Task HandlePublishDashAsync(NetworkStream stream, ParsedHttpRequest req, CancellationToken ct)
     {
-        if (ctx.Request.ContentLength64 > 1_500_000)
+        if (req.ContentLength > 1_500_000)
         {
-            ctx.Response.StatusCode = 413;
-            ctx.Response.Close();
+            await WriteHttpResponseAsync(stream, 413, "Payload Too Large", "text/plain; charset=utf-8", []).ConfigureAwait(false);
             return;
         }
-        using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-        string body = reader.ReadToEnd();
+        string body = await ReadHttpBodyAsync(stream, req, 1_500_000, ct).ConfigureAwait(false);
         if (body.Length > 1_500_000 || string.IsNullOrWhiteSpace(body))
         {
-            ctx.Response.StatusCode = 400;
-            ctx.Response.Close();
+            await WriteHttpResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8", []).ConfigureAwait(false);
             return;
         }
         while (_sharedDashboards.Count >= 32)
@@ -278,24 +328,24 @@ public sealed class WebSocketServerHost : IDisposable
         _sharedDashboards[id] = body;
         try { File.WriteAllText(Path.Combine(_dashStoreDir, $"{id}.apexdash"), body, Encoding.UTF8); } catch { }
 
-        if (ctx.Request.Url?.AbsolutePath?.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase) == true)
+        if (req.Path.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase))
         {
             string pushEnvelope = $"{{\"v\":1,\"type\":\"dash_push\",\"profile\":{body}}}";
             _ = BroadcastTelemetryJsonAsync(pushEnvelope);
         }
 
         string json = $"{{\"id\":\"{id}\",\"url\":\"/api/dash/{id}\"}}";
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
-        ctx.Response.ContentType = "application/json; charset=utf-8";
-        ctx.Response.Headers.Add("Access-Control-Allow-Origin", "*");
-        ctx.Response.ContentLength64 = bytes.Length;
-        ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
-        ctx.Response.Close();
+        await WriteHttpResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json)).ConfigureAwait(false);
     }
 
-    private void HandleGetDash(HttpListenerContext ctx, string id)
+    private async Task HandleGetDashAsync(NetworkStream stream, string id)
     {
         string cleanId = id.Trim('/');
+        if (!ValidDashIdRegex().IsMatch(cleanId))
+        {
+            await WriteHttpResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8", []).ConfigureAwait(false);
+            return;
+        }
         if (!_sharedDashboards.TryGetValue(cleanId, out string? body))
         {
             string diskPath = Path.Combine(_dashStoreDir, $"{cleanId}.apexdash");
@@ -306,21 +356,113 @@ public sealed class WebSocketServerHost : IDisposable
         }
         if (body is null)
         {
-            ctx.Response.StatusCode = 404;
-            ctx.Response.Close();
+            await WriteHttpResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", []).ConfigureAwait(false);
             return;
         }
-        byte[] bytes = Encoding.UTF8.GetBytes(body);
-        ctx.Response.ContentType = "application/json; charset=utf-8";
-        ctx.Response.Headers.Add("Access-Control-Allow-Origin", "*");
-        ctx.Response.ContentLength64 = bytes.Length;
-        ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
-        ctx.Response.Close();
+        await WriteHttpResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(body)).ConfigureAwait(false);
     }
 
-    private static void SafeStop(HttpListener listener)
+    private sealed record ParsedHttpRequest(
+        string Method,
+        string Path,
+        Dictionary<string, string> Headers,
+        long ContentLength,
+        byte[] InitialBodyBytes
+    );
+
+    private static async Task<ParsedHttpRequest?> ReadHttpRequestHeadersAsync(NetworkStream stream, CancellationToken ct)
     {
-        try { if (listener.IsListening) listener.Stop(); } catch { }
+        byte[] buf = new byte[16384];
+        int total = 0;
+        int headerEnd = -1;
+        while (total < buf.Length)
+        {
+            int n = await stream.ReadAsync(buf.AsMemory(total, buf.Length - total), ct).ConfigureAwait(false);
+            if (n <= 0) return null;
+            total += n;
+            headerEnd = FindHeaderTerminator(buf, total);
+            if (headerEnd >= 0) break;
+        }
+        if (headerEnd < 0) return null;
+
+        string headerText = Encoding.ASCII.GetString(buf, 0, headerEnd);
+        string[] lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0) return null;
+        string[] parts = lines[0].Split(' ');
+        if (parts.Length < 2) return null;
+
+        string method = parts[0].Trim();
+        string rawTarget = parts[1].Trim();
+        int qIdx = rawTarget.IndexOf('?');
+        string path = qIdx >= 0 ? rawTarget[..qIdx] : rawTarget;
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 1; i < lines.Length; i++)
+        {
+            int colon = lines[i].IndexOf(':');
+            if (colon <= 0) continue;
+            string k = lines[i][..colon].Trim().ToLowerInvariant();
+            string v = lines[i][(colon + 1)..].Trim();
+            headers[k] = v;
+        }
+
+        long contentLength = 0;
+        if (headers.TryGetValue("content-length", out string? clStr))
+            long.TryParse(clStr, out contentLength);
+
+        int bodyStart = headerEnd + 4;
+        byte[] initialBody = total > bodyStart ? buf[bodyStart..total] : [];
+        return new ParsedHttpRequest(method, path, headers, contentLength, initialBody);
+    }
+
+    private static int FindHeaderTerminator(byte[] buf, int len)
+    {
+        for (int i = 0; i <= len - 4; i++)
+        {
+            if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n')
+                return i;
+        }
+        return -1;
+    }
+
+    private static async Task<string> ReadHttpBodyAsync(NetworkStream stream, ParsedHttpRequest req, int maxBytes, CancellationToken ct)
+    {
+        int expected = (int)Math.Clamp(req.ContentLength, 0, maxBytes);
+        if (expected == 0) return string.Empty;
+        using var ms = new MemoryStream(expected);
+        int take = Math.Min(req.InitialBodyBytes.Length, expected);
+        if (take > 0) ms.Write(req.InitialBodyBytes, 0, take);
+        byte[] tmp = new byte[8192];
+        while (ms.Length < expected)
+        {
+            int toRead = (int)Math.Min(tmp.Length, expected - ms.Length);
+            int n = await stream.ReadAsync(tmp.AsMemory(0, toRead), ct).ConfigureAwait(false);
+            if (n <= 0) break;
+            ms.Write(tmp, 0, n);
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static async Task WriteHttpResponseAsync(NetworkStream stream, int statusCode, string reason, string contentType, byte[] body)
+    {
+        string headers =
+            $"HTTP/1.1 {statusCode} {reason}\r\n" +
+            $"Content-Type: {contentType}\r\n" +
+            $"Content-Length: {body.Length}\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: Content-Type\r\n" +
+            "Connection: close\r\n\r\n";
+        byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
+        await stream.WriteAsync(headerBytes).ConfigureAwait(false);
+        if (body.Length > 0)
+            await stream.WriteAsync(body).ConfigureAwait(false);
+        await stream.FlushAsync().ConfigureAwait(false);
+    }
+
+    private static void SafeStop(TcpListener listener)
+    {
+        try { listener.Stop(); } catch { }
     }
 
     public void Dispose() => Stop();

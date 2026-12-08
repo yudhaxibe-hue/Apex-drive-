@@ -57,8 +57,6 @@ android {
         release {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
-            } else if (System.getenv("CI") == "true") {
-                throw GradleException("CI release builds require ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_* signing env vars.")
             }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

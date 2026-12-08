@@ -88,9 +88,16 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
     }
 
     private func receiveNext(on conn: NWConnection) {
-        conn.receiveMessage { [weak self, weak conn] data, _, _, error in
+        conn.receiveMessage { [weak self, weak conn] data, context, _, error in
             guard let self = self, let c = conn else { return }
             if error != nil { return }
+            if let wsMeta = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata,
+               wsMeta.opcode == .close {
+                self.clients.removeValue(forKey: ObjectIdentifier(c))
+                self.connectedClientCount = self.clients.count
+                c.cancel()
+                return
+            }
             if let data = data, let text = String(data: data, encoding: .utf8) {
                 self.handleIncomingText(text, replyTo: c)
             }
@@ -164,7 +171,7 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             "gear": active ? 10 : 0,
             "gearLabel": active ? "A10" : "N",
             "fuelLiters": active ? 420.0 : 0.0,
-            "fuelCapacityLiters": 600.0,
+            "fuelCapacity": 600.0,
             "airPressurePsi": active ? 116.0 : 0.0,
             "waterTempC": active ? 84.0 : 20.0,
             "batteryVoltage": active ? 27.6 : 0.0,

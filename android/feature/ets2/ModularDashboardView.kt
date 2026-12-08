@@ -130,8 +130,10 @@ fun ModularDashboardView(
                     shape = RoundedCornerShape(10.dp)
                 )
         ) {
-            val canvasRefW = 960.dp
-            val canvasRefH = 440.dp
+            val maxX = currentPage.widgets.maxOfOrNull { it.x + it.w } ?: 944f
+            val maxY = currentPage.widgets.maxOfOrNull { it.y + it.h } ?: 404f
+            val canvasRefW = maxOf(740f, maxX + 16f).dp
+            val canvasRefH = maxOf(420f, maxY + 16f).dp
             val s = minOf(maxWidth / canvasRefW, maxHeight / canvasRefH).coerceIn(0.35f, 1.5f)
             val scaledW = canvasRefW * s
             val scaledH = canvasRefH * s

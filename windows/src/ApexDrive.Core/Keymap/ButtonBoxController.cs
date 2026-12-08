@@ -32,7 +32,7 @@ public sealed class ButtonBoxController
     private bool? _lastDrivingHandbrake;
     private TurnIndicatorState? _lastDrivingTurn;
     private bool? _lastDrivingHeadlights;
-    private bool? _lastDrivingHazard;
+    private bool? _lastDrivingDiffLock;
     private bool? _lastDrivingCamera;
     private bool _lastDrivingHorn;
 
@@ -123,7 +123,7 @@ public sealed class ButtonBoxController
         {
             if (_lastDrivingGear is not null)
             {
-                ApplyAutomaticGearTransition(_lastDrivingGear.Value, packet.Gear, telemetry);
+                ApplyAutomaticGearTransition(_lastDrivingGear.Value, packet.Gear, packet.IsHandbrakeEngaged, telemetry);
             }
             _lastDrivingGear = packet.Gear;
         }
@@ -152,23 +152,40 @@ public sealed class ButtonBoxController
             _lastDrivingTurn = packet.TurnIndicatorState;
         }
 
-        // 4. Hazard (aux 0x40)
-        if (_lastDrivingHazard != packet.RearDiffLock)
+        // 4. Differential Lock (FrontDiffLock 0x20 / RearDiffLock 0x40 -> diff_lock V)
+        bool desiredDiffLock = packet.FrontDiffLock || packet.RearDiffLock;
+        if (_lastDrivingDiffLock != desiredDiffLock)
         {
-            if (_lastDrivingHazard is not null && _keymap.TryGet("hazard", out var hz))
+            if (_lastDrivingDiffLock is not null && _keymap.TryGet("diff_lock", out var dl))
             {
-                if (!telemetry.SdkActive || telemetry.LightsHazard != packet.RearDiffLock)
-                    _injector.Tap(hz.ScanCode, hz.Extended, 65, hz.Key);
+                if (!telemetry.SdkActive || telemetry.DifferentialLock != desiredDiffLock)
+                    _injector.Tap(dl.ScanCode, dl.Extended, 65, dl.Key);
             }
-            _lastDrivingHazard = packet.RearDiffLock;
+            _lastDrivingDiffLock = desiredDiffLock;
         }
 
-        // 5. Headlights mode cycle
+        // 5. Headlights mode cycle (sync 2-state HeadlightsOn with ETS2 3-state Off -> Parking -> LowBeam)
         if (_lastDrivingHeadlights != packet.HeadlightsOn)
         {
             if (_lastDrivingHeadlights is not null && _keymap.TryGet("light_mode", out var lm))
             {
-                _injector.Tap(lm.ScanCode, lm.Extended, 65, lm.Key);
+                int taps = 1;
+                if (telemetry.SdkActive)
+                {
+                    if (packet.HeadlightsOn)
+                    {
+                        taps = telemetry.LightsBeamLow ? 0 : (telemetry.LightsParking ? 1 : 2);
+                    }
+                    else
+                    {
+                        taps = telemetry.LightsBeamLow ? 1 : (telemetry.LightsParking ? 2 : 0);
+                    }
+                }
+                for (int i = 0; i < taps; i++)
+                {
+                    _injector.Tap(lm.ScanCode, lm.Extended, 65, lm.Key);
+                    if (i + 1 < taps) Thread.Sleep(100);
+                }
             }
             _lastDrivingHeadlights = packet.HeadlightsOn;
         }
@@ -194,7 +211,7 @@ public sealed class ButtonBoxController
         }
     }
 
-    private void ApplyAutomaticGearTransition(byte prevGear, byte nextGear, Ets2TelemetrySnapshot telemetry)
+    private void ApplyAutomaticGearTransition(byte prevGear, byte nextGear, bool handbrakeEngaged, Ets2TelemetrySnapshot telemetry)
     {
         // Map P(0)->N(2) in terms of ETS2 sequential R(1) < N(2) < D(3)
         int ToLinear(byte g) => g switch
@@ -206,34 +223,35 @@ public sealed class ButtonBoxController
             _ => 1
         };
 
+        const int holdMs = 65;
         int diff = ToLinear(nextGear) - ToLinear(prevGear);
         if (diff > 0 && _keymap.TryGet("gear_shift_up", out var up))
         {
             for (int i = 0; i < diff; i++)
             {
-                _injector.Tap(up.ScanCode, up.Extended, 65, up.Key);
-                if (i + 1 < diff) Thread.Sleep(45);
+                _injector.Tap(up.ScanCode, up.Extended, holdMs, up.Key);
+                if (i + 1 < diff) Thread.Sleep(holdMs + 35);
             }
         }
         else if (diff < 0 && _keymap.TryGet("gear_shift_down", out var dn))
         {
             for (int i = 0; i < -diff; i++)
             {
-                _injector.Tap(dn.ScanCode, dn.Extended, 65, dn.Key);
-                if (i + 1 < -diff) Thread.Sleep(45);
+                _injector.Tap(dn.ScanCode, dn.Extended, holdMs, dn.Key);
+                if (i + 1 < -diff) Thread.Sleep(holdMs + 35);
             }
         }
 
-        // P engages parking brake; leaving P releases parking brake if telemetry says it's still engaged
+        // P engages parking brake; leaving P releases parking brake unless phone E-Brake is engaged
         if (_keymap.TryGet("parking_brake", out var pb))
         {
             if (nextGear == 0 && (!telemetry.SdkActive || !telemetry.ParkingBrake))
             {
-                _injector.Tap(pb.ScanCode, pb.Extended, 65, pb.Key);
+                _injector.Tap(pb.ScanCode, pb.Extended, holdMs, pb.Key);
             }
-            else if (prevGear == 0 && nextGear != 0 && telemetry.SdkActive && telemetry.ParkingBrake)
+            else if (prevGear == 0 && nextGear != 0 && !handbrakeEngaged && telemetry.SdkActive && telemetry.ParkingBrake)
             {
-                _injector.Tap(pb.ScanCode, pb.Extended, 65, pb.Key);
+                _injector.Tap(pb.ScanCode, pb.Extended, holdMs, pb.Key);
             }
         }
     }

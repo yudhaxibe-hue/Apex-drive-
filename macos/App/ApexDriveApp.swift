@@ -184,7 +184,7 @@ struct HomeDashboardView: View {
                 }
                 Spacer()
                 StatusPill(
-                    title: coordinator.isPhoneConnected ? "Honor 200 — Connected" : "Honor 200 — Waiting",
+                    title: coordinator.isPhoneConnected ? "Mobile Controller — Connected" : "Mobile Controller — Waiting",
                     color: coordinator.isPhoneConnected ? .green : .orange
                 )
             }
@@ -439,11 +439,12 @@ struct GameDetectionView: View {
 
     private func openLocalBrowserTestPage() {
         let candidates = [
-            "/Users/yudha/Documents/ApexDrive/docs/testing/browser_input_test_page.html",
             Bundle.main.bundleURL
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
+                .appendingPathComponent("docs/testing/browser_input_test_page.html").path,
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("docs/testing/browser_input_test_page.html").path
         ]
         for path in candidates where FileManager.default.fileExists(atPath: path) {
@@ -939,8 +940,8 @@ struct ConnectionView: View {
                             .padding(.top, 6)
                         }
                         Spacer()
-                        if let firstIp = coordinator.localIpAddresses.first,
-                           let qrImage = generatePairQrImage(ip: firstIp) {
+                        if !coordinator.localIpAddresses.isEmpty,
+                           let qrImage = generatePairQrImage(ips: coordinator.localIpAddresses) {
                             Image(nsImage: qrImage)
                                 .interpolation(.none)
                                 .resizable()
@@ -1239,10 +1240,12 @@ struct TelemetryTile: View {
     }
 }
 
-private func generatePairQrImage(ip rawEntry: String) -> NSImage? {
-    let cleanIp = rawEntry.components(separatedBy: ": ").last ?? rawEntry
+private func generatePairQrImage(ips rawEntries: [String]) -> NSImage? {
+    let cleanIps = rawEntries.map { $0.components(separatedBy: ": ").last ?? $0 }.filter { !$0.isEmpty }
+    guard !cleanIps.isEmpty else { return nil }
+    let ipsCsv = cleanIps.joined(separator: ",").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cleanIps[0]
     let hostName = (Host.current().localizedName ?? "Mac").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Mac"
-    let pairUrl = "apexdrive://pair?host=\(cleanIp)&udp=53535&ws=53537&os=macos&name=\(hostName)"
+    let pairUrl = "apexdrive://pair?ips=\(ipsCsv)&udp=53535&ws=53536&tel=53537&http=5173&plat=macos&name=\(hostName)"
     let context = CIContext()
     let filter = CIFilter.qrCodeGenerator()
     filter.message = Data(pairUrl.utf8)

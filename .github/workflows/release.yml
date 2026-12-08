@@ -74,6 +74,9 @@ jobs:
 
       - name: Build App Bundle, DMG & PKG
         run: |
+          TAG="${GITHUB_REF_NAME:-v2.0.1}"
+          if [[ "$TAG" != v* ]]; then TAG="v2.0.1"; fi
+          export APEXDRIVE_VERSION="${TAG#v}"
           chmod +x macos/scripts/build_app.sh
           ./macos/scripts/build_app.sh
 
@@ -87,6 +90,11 @@ jobs:
   build-android:
     name: Android APK
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.name }}
+      version_code: ${{ steps.ver.outputs.code }}
+      signing_cert_sha256: ${{ steps.build_apk.outputs.cert }}
     steps:
       - uses: actions/checkout@v4
 
@@ -109,6 +117,7 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Test & Build Android APK
+        id: build_apk
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -119,7 +128,7 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest --no-daemon
           mkdir -p ../dist/android
-          if [ -n "$KEYSTORE_B64" ]; then
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
             echo "$KEYSTORE_B64" | base64 -d > release.jks
             cat > keystore.properties <<EOF
           storeFile=release.jks
@@ -129,41 +138,23 @@ jobs:
           EOF
             ./gradlew assembleRelease -PVERSION_NAME=${{ steps.ver.outputs.name }} -PVERSION_CODE=${{ steps.ver.outputs.code }} --no-daemon
             cp app/build/outputs/apk/release/app-release.apk ../dist/android/ApexDrive-Android.apk
+            rm -f release.jks keystore.properties
           else
+            echo "::warning::ANDROID_KEYSTORE_* secrets not set; falling back to debug-signed APK. Add secrets for deterministic OTA upgrades."
             ./gradlew assembleDebug -PVERSION_NAME=${{ steps.ver.outputs.name }} -PVERSION_CODE=${{ steps.ver.outputs.code }} --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/ApexDrive-Android.apk
           fi
-          SHA=$(sha256sum ../dist/android/ApexDrive-Android.apk | awk '{print $1}')
-          SIZE=$(wc -c < ../dist/android/ApexDrive-Android.apk)
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | head -n 1 || true)
           CERT=""
           if [ -n "$APKSIGNER" ]; then
             CERT=$("$APKSIGNER" verify --print-certs ../dist/android/ApexDrive-Android.apk | grep -i "SHA-256 digest" | head -n 1 | awk -F': ' '{print $2}' | tr -d '[:space:]')
           fi
-          cat > ../dist/android/latest.json <<JSON
-          {
-            "tag": "${{ steps.ver.outputs.tag }}",
-            "version": "${{ steps.ver.outputs.name }}",
-            "android": {
-              "versionCode": ${{ steps.ver.outputs.code }},
-              "versionName": "${{ steps.ver.outputs.name }}",
-              "minSdk": 26,
-              "url": "https://github.com/${{ github.repository }}/releases/latest/download/ApexDrive-Android.apk",
-              "fallbackUrl": "https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}/ApexDrive-Android.apk",
-              "sizeBytes": $SIZE,
-              "sha256": "$SHA",
-              "signingCertSha256": "$CERT",
-              "releaseNotes": "ApexDrive ${{ steps.ver.outputs.tag }} — Tactile Pro Truck Cockpit, 180° ETS2 Adapt Curve, Cross-Platform Discovery"
-            }
-          }
-          JSON
+          echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: android-installer
-          path: |
-            dist/android/ApexDrive-Android.apk
-            dist/android/latest.json
+          path: dist/android/ApexDrive-Android.apk
 
   release:
     name: Publish GitHub Release
@@ -174,6 +165,65 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Generate Multi-Platform latest.json
+        env:
+          TAG: ${{ needs.build-android.outputs.tag }}
+          VERSION: ${{ needs.build-android.outputs.version }}
+          VERSION_CODE: ${{ needs.build-android.outputs.version_code }}
+          SIGNING_CERT: ${{ needs.build-android.outputs.signing_cert_sha256 }}
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const tag = process.env.TAG || "v2.0.1";
+            const version = process.env.VERSION || tag.replace(/^v/, "");
+            const versionCode = Number(process.env.VERSION_CODE || 20001);
+            const repo = process.env.REPO;
+            const meta = (name) => {
+              const p = `artifacts/${name}`;
+              const buf = fs.readFileSync(p);
+              return {
+                url: `https://github.com/${repo}/releases/latest/download/${name}`,
+                fallbackUrl: `https://github.com/${repo}/releases/download/${tag}/${name}`,
+                sizeBytes: buf.length,
+                sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+              };
+            };
+            const apk = meta("ApexDrive-Android.apk");
+            const winSetup = meta("ApexDrive-Windows-x64-Setup.exe");
+            const winZip = meta("ApexDrive-Windows-x64-Portable.zip");
+            const macDmg = meta("ApexDrive-macOS-arm64.dmg");
+            const macPkg = meta("ApexDrive-macOS-arm64.pkg");
+            const manifest = {
+              schemaVersion: 1,
+              channel: "stable",
+              tag,
+              version,
+              publishedAt: new Date().toISOString(),
+              releaseNotes: `ApexDrive ${tag} — Tactile Pro Truck Cockpit, 180° ETS2 Adapt Curve, Cross-Platform Discovery`,
+              android: {
+                applicationId: "com.apexdrive",
+                versionCode,
+                versionName: version,
+                minSdk: 26,
+                ...apk,
+                signingCertSha256: process.env.SIGNING_CERT || null,
+              },
+              windows: {
+                version,
+                setupExe: winSetup,
+                portableZip: winZip,
+              },
+              macos: {
+                version,
+                dmg: macDmg,
+                pkg: macPkg,
+              },
+            };
+            fs.writeFileSync("artifacts/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
 
       - name: Create Release with Direct Installers
         uses: softprops/action-gh-release@v2

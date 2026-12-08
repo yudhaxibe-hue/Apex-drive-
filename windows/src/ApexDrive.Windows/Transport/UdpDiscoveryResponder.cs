@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -77,7 +78,7 @@ public sealed class UdpDiscoveryResponder : IDisposable
                     wsPort = 53536,
                     telemetryPort = 53537,
                     httpPort = 5173,
-                    appVersion = "2.0.0"
+                    appVersion = GetAppVersion()
                 });
                 byte[] outBytes = Encoding.UTF8.GetBytes(payload);
                 await _udp.SendAsync(outBytes, outBytes.Length, res.RemoteEndPoint).ConfigureAwait(false);
@@ -91,6 +92,14 @@ public sealed class UdpDiscoveryResponder : IDisposable
                 await Task.Delay(25, ct).ConfigureAwait(false);
             }
         }
+    }
+
+    private static string GetAppVersion()
+    {
+        var asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info)) return info.Split('+')[0];
+        return asm.GetName().Version?.ToString(3) ?? "2.0.1";
     }
 
     public void Dispose() => Stop();

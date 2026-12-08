@@ -417,7 +417,7 @@ fun GearSelector(
 
     Row(
         modifier = modifier
-            .width((142.dp * scale).coerceAtLeast(126.dp))
+            .width((142.dp * scale).coerceAtLeast(112.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF14161A))
             .border(1.2.dp, Color(0xFF282B33), RoundedCornerShape(10.dp))
