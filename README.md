@@ -1,7 +1,24 @@
+<p align="center">
+  <img src="shared/assets/apexdrive-logo.png" alt="ApexDrive" width="160" />
+</p>
+
 # ApexDrive
 
-**Universal Wireless Smartphone Racing Controller for macOS**  
-Turn an Android smartphone (**Honor 200 5G**) into a low-latency wireless steering wheel, pedal set, and tactile cockpit controller for **Apple Silicon Macs (MacBook Air M4)** over local Wi-Fi UDP.
+**Wireless Smartphone Racing & ETS2 Cockpit Controller + Modular Telemetry Dashboard**  
+Turn an Android smartphone (**Honor 200 5G**) or mobile browser into a low-latency wireless steering wheel, pedal set, tactile button box, and customizable instrument cluster for **Windows PC** (ETS2/ATS) and **macOS (Apple Silicon)**.
+
+---
+
+## Direct Install Packages (Click to Download → Double-Click / Tap to Install)
+
+| Platform | Package | Install |
+|---|---|---|
+| **Windows (x64)** | [`ApexDrive-Windows-x64-Setup.exe`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe) | Double-click `.exe` installer (includes self-contained companion, web cockpit & firewall helper) |
+| **Windows (Portable)** | [`ApexDrive-Windows-x64-Portable.zip`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip) | Extract and double-click `ApexDrive.Windows.exe` |
+| **macOS (Apple Silicon)** | [`ApexDrive-macOS-arm64.dmg`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg) · [`ApexDrive-macOS-arm64.pkg`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg) | Open `.dmg` & drag to Applications, or double-click `.pkg` |
+| **Android (APK)** | [`ApexDrive-Android.apk`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk) | Download on phone & tap to install |
+
+All release installers are published on the [GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest) page via `.github/workflows/release.yml`.
 
 ---
 

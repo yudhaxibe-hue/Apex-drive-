@@ -22,5 +22,6 @@
   <ItemGroup>
     <None Include="..\..\..\shared\ets2-keymap.json" Link="ets2-keymap.json" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\apexdrive-logo.png" />
+    <Content Include="..\..\..\web\dist\**" Link="web\dist\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\..\..\web\dist')" />
   </ItemGroup>
 </Project>

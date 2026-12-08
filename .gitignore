@@ -35,5 +35,7 @@ web/dist/
 # .NET / Visual Studio
 windows/**/bin/
 windows/**/obj/
+windows/publish/
+dist/
 .vs/
 *.user

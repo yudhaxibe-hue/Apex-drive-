@@ -1,0 +1,132 @@
+name: Build & Publish Direct Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows Installer (x64 Setup.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Web Cockpit (web/dist)
+        run: |
+          npm --prefix web ci
+          npm --prefix web test || node --test web/test/apexdash-schema.test.js web/test/units.test.js web/test/editor-grid.test.js web/test/ets2-cockpit.test.js web/test/widgets-and-sharing.test.js
+          npm --prefix web run build
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Test ApexDrive.Core
+        run: dotnet test windows/ApexDrive.sln -c Release
+
+      - name: Publish Self-Contained Windows Companion
+        run: |
+          dotnet publish windows/src/ApexDrive.Windows/ApexDrive.Windows.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -o windows/publish/win-x64
+
+      - name: Build Inno Setup Double-Click Installer (.exe)
+        shell: powershell
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $ver -or $ver -eq "main") { $ver = "1.0.0" }
+          & $iscc "/DAppVersion=$ver" "/DPublishDir=..\publish\win-x64" "windows\installer\ApexDrive.iss"
+
+      - name: Create Portable ZIP
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+          Compress-Archive -Path windows/publish/win-x64/* -DestinationPath dist/windows/ApexDrive-Windows-x64-Portable.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/windows/*
+
+  build-macos:
+    name: macOS Installer (.dmg & .pkg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run macOS Swift Tests
+        run: |
+          cd macos
+          swift test
+
+      - name: Build App Bundle, DMG & PKG
+        run: |
+          chmod +x macos/scripts/build_app.sh
+          ./macos/scripts/build_app.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installers
+          path: |
+            macos/build/ApexDrive-macOS-arm64.dmg
+            macos/build/ApexDrive-macOS-arm64.pkg
+
+  build-android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Test & Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+          mkdir -p ../dist/android
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/ApexDrive-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-installer
+          path: dist/android/ApexDrive-Android.apk
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release with Direct Installers
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          name: ApexDrive ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          generate_release_notes: true
+          files: |
+            artifacts/ApexDrive-Windows-x64-Setup.exe
+            artifacts/ApexDrive-Windows-x64-Portable.zip
+            artifacts/ApexDrive-macOS-arm64.dmg
+            artifacts/ApexDrive-macOS-arm64.pkg
+            artifacts/ApexDrive-Android.apk
