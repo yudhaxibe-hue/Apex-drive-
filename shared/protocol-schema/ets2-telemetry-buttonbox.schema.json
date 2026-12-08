@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apexdrive.local/schema/ets2-telemetry-buttonbox.schema.json",
+  "title": "ApexDrive ETS2 Telemetry & Button Box Channel (:53537)",
+  "type": "object",
+  "oneOf": [
+    {
+      "title": "ButtonEvent",
+      "type": "object",
+      "required": ["v", "type", "sessionId", "seq", "buttonId", "action", "crc32"],
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "btn" },
+        "sessionId": { "type": "string", "pattern": "^[0-9]+$" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "buttonId": { "type": "string", "minLength": 1 },
+        "action": { "type": "string", "enum": ["press", "release", "tap", "toggle"] },
+        "ts": { "type": "integer", "minimum": 0 },
+        "crc32": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
+    {
+      "title": "ReleaseAllEvent",
+      "type": "object",
+      "required": ["v", "type", "sessionId", "seq", "crc32"],
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "release_all" },
+        "sessionId": { "type": "string", "pattern": "^[0-9]+$" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "ts": { "type": "integer", "minimum": 0 },
+        "crc32": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
+    {
+      "title": "ButtonAck",
+      "type": "object",
+      "required": ["v", "type", "sessionId", "seq", "status"],
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "btn_ack" },
+        "sessionId": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "buttonId": { "type": "string" },
+        "status": { "type": "string", "enum": ["ok", "duplicate", "ignored", "blocked", "invalid"] },
+        "reason": { "type": "string" }
+      }
+    },
+    {
+      "title": "TelemetryMessage",
+      "type": "object",
+      "required": ["v", "type", "mode", "seq", "ts", "data"],
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "telemetry" },
+        "mode": { "type": "string", "enum": ["snapshot", "delta"] },
+        "seq": { "type": "integer", "minimum": 1 },
+        "ts": { "type": "integer", "minimum": 0 },
+        "data": { "type": "object" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,1435 @@
+/**
+ * ApexDrive Automotive & Gaming Cockpit Stylesheet
+ * Skeuomorphic dark theme, procedural carbon-fiber chassis,
+ * perforated leather, brushed aluminum, and tactile illuminated controls.
+ */
+
+:root {
+  --bg-chassis: #0a0c10;
+  --carbon-dark: #12151b;
+  --carbon-light: #1c212b;
+  --bezel-metal: linear-gradient(135deg, #4b5260 0%, #222630 45%, #151820 100%);
+  --titanium: linear-gradient(145deg, #3d434f 0%, #20242e 60%, #151820 100%);
+  --accent-red: #ff334b;
+  --accent-amber: #ff9900;
+  --accent-green: #00e676;
+  --accent-cyan: #00e5ff;
+  --text-main: #f0f4f8;
+  --text-dim: #7e8b9b;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  position: fixed;
+  background-color: var(--bg-chassis);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  touch-action: none;
+}
+
+/* Procedural Carbon Fiber Chassis Background */
+.cockpit-chassis {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1.2fr;
+  grid-template-rows: 75px 1fr 60px;
+  grid-template-areas:
+    "top-left   hud       top-right"
+    "wheel-zone switch-zone pedal-zone"
+    "bot-left   bot-mid   bot-right";
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(20, 26, 38, 0.6) 0%, rgba(8, 10, 14, 0.95) 100%),
+    repeating-linear-gradient(45deg, #101318 0px, #101318 3px, #181d24 3px, #181d24 6px),
+    repeating-linear-gradient(-45deg, #0e1115 0px, #0e1115 3px, #14181f 3px, #14181f 6px);
+  box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.9);
+  padding: 10px 16px;
+  position: relative;
+}
+
+/* ==================== 1. TOP CENTER TELEMETRY HUD ==================== */
+.hud-bezel {
+  grid-area: hud;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #1b2029 0%, #0f1217 100%);
+  border: 1px solid #2a3240;
+  border-radius: 12px;
+  padding: 6px 14px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.15),
+    0 4px 16px rgba(0, 0, 0, 0.6);
+  position: relative;
+}
+
+.hud-top-bar {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, monospace;
+}
+
+.turn-arrow {
+  font-size: 16px;
+  color: #333d4d;
+  transition: color 0.1s ease, filter 0.1s ease;
+}
+
+.turn-arrow.active {
+  color: var(--accent-green);
+  filter: drop-shadow(0 0 8px rgba(0, 230, 118, 0.8));
+}
+
+.ping-pill {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(0, 230, 118, 0.12);
+  color: var(--accent-green);
+  border: 1px solid rgba(0, 230, 118, 0.35);
+  font-size: 10px;
+}
+
+.ping-pill.disconnected {
+  background: rgba(255, 51, 75, 0.12);
+  color: var(--accent-red);
+  border-color: rgba(255, 51, 75, 0.35);
+}
+
+.car-silhouette-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 140px;
+  height: 40px;
+}
+
+.car-wireframe {
+  width: 100%;
+  height: 100%;
+}
+
+.headlight-beam {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.headlight-beam.parking { opacity: 0.35; fill: url(#parkingGlow); }
+.headlight-beam.low-beam { opacity: 0.75; fill: url(#lowBeamGlow); }
+.headlight-beam.high-beam { opacity: 1.0; fill: url(#highBeamGlow); filter: drop-shadow(0 0 10px cyan); }
+
+.bonnet-indicator {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: center top;
+}
+.bonnet-indicator.open {
+  transform: translateY(-4px) scaleY(1.08);
+  fill: #ff334b !important;
+  filter: drop-shadow(0 0 6px rgba(255, 51, 75, 0.8));
+}
+
+.hud-readouts {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-dim);
+  font-family: ui-monospace, monospace;
+}
+
+/* ==================== 2. LEFT ZONE: STEERING WHEEL ==================== */
+.wheel-zone {
+  grid-area: wheel-zone;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.wheel-housing {
+  width: min(72dvh, 42dvw);
+  height: min(72dvh, 42dvw);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.steering-wheel {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+  transform-origin: center center;
+  /* Perforated leather skeuomorphic rim */
+  background:
+    radial-gradient(circle at center, transparent 66%, #1a1e27 67%, #0e1117 72%, #1c212a 75%, #080a0e 100%),
+    radial-gradient(circle, #2a313e 1px, transparent 1px) 0 0 / 8px 8px;
+  box-shadow:
+    inset 0 0 25px rgba(0, 0, 0, 0.95),
+    0 12px 35px rgba(0, 0, 0, 0.8),
+    0 0 0 2px #262c38;
+}
+
+/* Red 12 O'Clock Racing Alignment Stripe */
+.alignment-marker {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 18%;
+  background: linear-gradient(180deg, #ff1a35 0%, #b30016 100%);
+  border-radius: 4px 4px 2px 2px;
+  box-shadow: 0 0 10px rgba(255, 26, 53, 0.7);
+  z-index: 5;
+}
+
+/* Red Contrast Cross-Stitching Inner Rim */
+.inner-stitching {
+  position: absolute;
+  inset: 15%;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 51, 75, 0.55);
+  pointer-events: none;
+}
+
+/* 3-Spoke Titanium Framework */
+.wheel-spokes {
+  position: absolute;
+  inset: 18%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.spoke-left, .spoke-right, .spoke-bottom {
+  position: absolute;
+  background: linear-gradient(90deg, #3a414e 0%, #1e222a 50%, #12151b 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), 0 3px 8px rgba(0, 0, 0, 0.7);
+}
+
+.spoke-left {
+  left: 0;
+  top: 44%;
+  width: 42%;
+  height: 24px;
+  border-radius: 6px 0 0 6px;
+}
+
+.spoke-right {
+  right: 0;
+  top: 44%;
+  width: 42%;
+  height: 24px;
+  border-radius: 0 6px 6px 0;
+}
+
+.spoke-bottom {
+  bottom: 0;
+  left: 45%;
+  width: 24px;
+  height: 48%;
+  border-radius: 0 0 6px 6px;
+}
+
+/* Central Horn Pad with Embossed Emblem */
+.horn-pad {
+  position: absolute;
+  width: 36%;
+  height: 36%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #2a313d 0%, #12151b 75%, #0a0c10 100%);
+  border: 3px solid #3c4452;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.2),
+    0 6px 18px rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 10;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.horn-pad:active {
+  transform: scale(0.95);
+  box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.95);
+}
+
+.horn-emblem {
+  font-size: 24px;
+  color: #c0c8d4;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.horn-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #8390a2;
+  margin-top: 2px;
+}
+
+/* ==================== 3. CENTER ZONE: TACTILE SWITCHBOARD ==================== */
+.switch-zone {
+  grid-area: switch-zone;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.switches-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.tactile-button {
+  background: linear-gradient(145deg, #222732 0%, #12151b 100%);
+  border: 1px solid #323947;
+  border-radius: 10px;
+  height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-main);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.12),
+    0 4px 10px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.08s ease, border-color 0.15s ease;
+}
+
+.tactile-button:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+.button-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #313845;
+  transition: all 0.15s ease;
+}
+
+.tactile-button.active .button-led {
+  background: var(--accent-green);
+  box-shadow: 0 0 8px var(--accent-green);
+}
+
+.tactile-button.active-amber .button-led {
+  background: var(--accent-amber);
+  box-shadow: 0 0 8px var(--accent-amber);
+}
+
+.tactile-button.active-red .button-led {
+  background: var(--accent-red);
+  box-shadow: 0 0 8px var(--accent-red);
+}
+
+.btn-icon {
+  font-size: 15px;
+}
+
+.btn-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+}
+
+/* Engine Start/Stop Push Button */
+.engine-start-btn {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #2c323f 0%, #101217 80%);
+  border: 3px solid #ff334b;
+  box-shadow:
+    0 0 16px rgba(255, 51, 75, 0.4),
+    inset 0 2px 4px rgba(255, 255, 255, 0.2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: pulse-ring 2.5s infinite;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 12px rgba(255, 51, 75, 0.3); }
+  50% { box-shadow: 0 0 24px rgba(255, 51, 75, 0.7); }
+  100% { box-shadow: 0 0 12px rgba(255, 51, 75, 0.3); }
+}
+
+.engine-start-btn.running {
+  border-color: var(--accent-green);
+  animation: pulse-ring-green 2.5s infinite;
+}
+
+@keyframes pulse-ring-green {
+  0% { box-shadow: 0 0 12px rgba(0, 230, 118, 0.3); }
+  50% { box-shadow: 0 0 24px rgba(0, 230, 118, 0.7); }
+  100% { box-shadow: 0 0 12px rgba(0, 230, 118, 0.3); }
+}
+
+/* ==================== 4. RIGHT ZONE: PEDALS & SHIFTER ==================== */
+.pedal-zone {
+  grid-area: pedal-zone;
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.pedals-wrapper {
+  display: flex;
+  gap: 20px;
+  align-items: flex-end;
+  height: 85%;
+}
+
+.analog-pedal {
+  width: 72px;
+  height: 85%;
+  background: #0f1217;
+  border-radius: 12px;
+  border: 2px solid #232936;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.9);
+  touch-action: none;
+}
+
+.pedal-plate {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(0deg, #1b2029 0px, #1b2029 8px, #3a4252 8px, #3a4252 10px),
+    linear-gradient(135deg, #d4dbe4 0%, #7e8b9b 50%, #4b5463 100%);
+  border: 1px solid #707b8a;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.4),
+    0 8px 20px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 4px;
+  transform-origin: top center;
+  transition: transform 0.05s linear;
+}
+
+.pedal-plate.brake-plate {
+  width: 82px;
+}
+
+.pedal-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #1a1e27;
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.5);
+}
+
+.pedal-fill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 0%;
+  background: rgba(0, 229, 255, 0.25);
+  border-radius: 0 0 10px 10px;
+  pointer-events: none;
+}
+
+.brake-pedal .pedal-fill {
+  background: rgba(255, 51, 75, 0.35);
+}
+
+/* Gear Shifter (P-R-N-D) */
+.shifter-console {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #11141a;
+  border: 1px solid #282f3c;
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.gear-btn {
+  width: 44px;
+  height: 40px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #1f242e 0%, #13161c 100%);
+  border: 1px solid #2e3544;
+  color: #7b8696;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+  transition: all 0.12s ease;
+}
+
+.gear-btn.active {
+  background: linear-gradient(145deg, #ff9900 0%, #cc7a00 100%);
+  color: #101216;
+  border-color: #ffaa22;
+  box-shadow: 0 0 14px rgba(255, 153, 0, 0.6);
+  font-size: 16px;
+}
+
+/* ==================== 5. CALIBRATION & TEST OVERLAY ==================== */
+.calibration-overlay {
+  position: fixed;
+  top: 0;
+  right: -360px;
+  width: 340px;
+  height: 100%;
+  background: rgba(14, 17, 23, 0.95);
+  backdrop-filter: blur(16px);
+  border-left: 1px solid #2b3342;
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.8);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  z-index: 100;
+  transition: right 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+  overflow-y: auto;
+}
+
+.calibration-overlay.open {
+  right: 0;
+}
+
+.cal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cal-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  color: #a0aec0;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.cal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.pill-group {
+  display: flex;
+  gap: 8px;
+}
+
+.cal-pill {
+  flex: 1;
+  padding: 8px 4px;
+  background: #1b2029;
+  border: 1px solid #2c3545;
+  border-radius: 8px;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+
+.cal-pill.active {
+  background: var(--accent-cyan);
+  color: #0b1118;
+  border-color: var(--accent-cyan);
+}
+
+/* ==================== 6. ETS2 3-VIEW SHELL & TOP NAVIGATION ==================== */
+.cockpit-chassis.ets2-view-mode {
+  grid-template-rows: 75px 1fr;
+  grid-template-areas:
+    "top-left hud top-right"
+    "ets2-stage ets2-stage ets2-stage";
+}
+
+.cockpit-chassis.ets2-view-mode .wheel-zone,
+.cockpit-chassis.ets2-view-mode .switch-zone,
+.cockpit-chassis.ets2-view-mode .pedal-zone {
+  display: none;
+}
+
+.ets2-stage {
+  grid-area: ets2-stage;
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 8px;
+}
+
+.cockpit-chassis.ets2-view-mode .ets2-stage {
+  display: flex;
+}
+
+.view-tabs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.view-tab-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: #171c25;
+  border: 1px solid #2e3748;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.view-tab-btn.active {
+  background: linear-gradient(145deg, #00e5ff 0%, #00a8c2 100%);
+  color: #091017;
+  border-color: #33ebff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+}
+
+.release-all-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #9b1628 0%, #630c18 100%);
+  border: 1px solid #ff334b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+}
+
+.ets2-panel {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ets2-panel.active {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ets2-panel.offline-dim {
+  filter: grayscale(0.85) opacity(0.65);
+}
+
+.ets2-offline-banner {
+  display: none;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 153, 0, 0.14);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  color: #ffbd4a;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ets2-offline-banner.visible {
+  display: block;
+}
+
+/* ==================== 7. INSTRUMENT CLUSTER VIEW ==================== */
+.cluster-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr 1.1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.gauge-card {
+  background: linear-gradient(180deg, #171c25 0%, #0d1016 100%);
+  border: 1px solid #2b3342;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.dial-wrap {
+  position: relative;
+  width: min(36dvh, 210px);
+  height: min(36dvh, 210px);
+}
+
+.dial-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-135deg);
+}
+
+.dial-track {
+  fill: none;
+  stroke: #222936;
+  stroke-width: 14;
+  stroke-dasharray: 282.74;
+  stroke-dashoffset: 70.68;
+  stroke-linecap: round;
+}
+
+.dial-fill {
+  fill: none;
+  stroke: var(--accent-cyan);
+  stroke-width: 14;
+  stroke-dasharray: 282.74;
+  stroke-dashoffset: 282.74;
+  stroke-linecap: round;
+  will-change: stroke-dashoffset;
+}
+
+.dial-fill.rpm-fill {
+  stroke: #00e676;
+}
+
+.dial-fill.rpm-fill.redline {
+  stroke: var(--accent-red);
+}
+
+.dial-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dial-value {
+  font-size: 40px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dial-unit {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.cluster-gear-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cluster-gear-big {
+  font-size: 54px;
+  font-weight: 900;
+  color: var(--accent-amber);
+  line-height: 1;
+  text-shadow: 0 0 18px rgba(255, 153, 0, 0.35);
+}
+
+.telltale-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.telltale-pill {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #141820;
+  border: 1px solid #262e3d;
+  color: #535f70;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.telltale-pill.on-green {
+  background: rgba(0, 230, 118, 0.16);
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+
+.telltale-pill.on-amber {
+  background: rgba(255, 153, 0, 0.18);
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+.telltale-pill.on-red {
+  background: rgba(255, 51, 75, 0.2);
+  border-color: var(--accent-red);
+  color: #ff6b7c;
+  animation: pulseWarn 0.9s infinite alternate;
+}
+
+.telltale-pill.on-cyan {
+  background: rgba(0, 229, 255, 0.16);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+@keyframes pulseWarn {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+
+.vitals-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.vital-tile {
+  background: #12161f;
+  border: 1px solid #252c3b;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vital-tile.warn {
+  border-color: var(--accent-red);
+  background: rgba(255, 51, 75, 0.1);
+}
+
+.vital-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+
+.vital-val {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 8. JOB & NAVIGATION VIEW ==================== */
+.job-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 12px;
+  flex: 1;
+}
+
+.job-card {
+  background: linear-gradient(180deg, #161b24 0%, #0e1218 100%);
+  border: 1px solid #2a3242;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wear-bar-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: #1f2633;
+  overflow: hidden;
+}
+
+.wear-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent-green);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.wear-bar-fill.amber { background: var(--accent-amber); }
+.wear-bar-fill.red { background: var(--accent-red); }
+
+/* ==================== 9. BUTTON BOX GRID (>= 64px TARGETS) ==================== */
+.bbox-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.bbox-group-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.bbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.bbox-btn {
+  min-height: 68px;
+  min-width: 64px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #212734 0%, #12151c 100%);
+  border: 2px solid #2f3849;
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  position: relative;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bbox-btn:active {
+  transform: scale(0.96);
+}
+
+.bbox-btn.led-green {
+  border-color: var(--accent-green);
+  box-shadow: 0 0 12px rgba(0, 230, 118, 0.25);
+}
+
+.bbox-btn.led-amber {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 12px rgba(255, 153, 0, 0.28);
+}
+
+.bbox-btn.led-red {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 12px rgba(255, 51, 75, 0.35);
+}
+
+.bbox-btn.confirm-armed {
+  border-color: #ff334b;
+  background: linear-gradient(145deg, #4b121b 0%, #23090d 100%);
+}
+
+.bbox-btn.pending::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(0, 229, 255, 0.25);
+  border-top-color: var(--accent-cyan);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.bbox-icon { font-size: 18px; line-height: 1; }
+.bbox-label { font-size: 10px; font-weight: 800; letter-spacing: 0.4px; text-align: center; }
+
+.cal-drawer-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cal-input {
+  background: #11141a;
+  border: 1px solid #2f3747;
+  color: white;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 12px;
+  width: 100%;
+}
+
+/* ==================== 10. MODULAR DASHBOARD EDITOR & WIDGETS ==================== */
+.dash-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #11151d;
+  border: 1px solid #262e3d;
+  border-radius: 10px;
+}
+
+.dash-page-tabs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.dash-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid #252c3b;
+}
+
+.dash-canvas-root {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  touch-action: pan-y;
+  background-color: #0b0e14;
+}
+
+.dash-canvas-root[data-texture="carbon"] {
+  background:
+    repeating-linear-gradient(45deg, #101318 0px, #101318 3px, #181d24 3px, #181d24 6px),
+    repeating-linear-gradient(-45deg, #0e1115 0px, #0e1115 3px, #14181f 3px, #14181f 6px);
+}
+
+.dash-canvas-root[data-texture="brushed-metal"] {
+  background: repeating-linear-gradient(90deg, #171b22 0px, #1c222b 2px, #14181f 4px);
+}
+
+.dash-canvas-root[data-texture="slate"] {
+  background: radial-gradient(circle at 50% 30%, #1a2130 0%, #0b0e14 100%);
+}
+
+.dash-canvas-root.edit-mode {
+  background-image:
+    linear-gradient(to right, rgba(0, 229, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 229, 255, 0.08) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.dash-canvas-stage {
+  position: relative;
+  min-width: 780px;
+  min-height: 560px;
+  width: 100%;
+  height: 100%;
+}
+
+.dash-guides-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 900;
+}
+
+.dash-guide-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--accent-cyan);
+  box-shadow: 0 0 6px var(--accent-cyan);
+}
+
+.dash-guide-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--accent-cyan);
+  box-shadow: 0 0 6px var(--accent-cyan);
+}
+
+.dash-widget-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 12px;
+  background: var(--w-bg, linear-gradient(180deg, #161b24 0%, #0e1218 100%));
+  border: 1px solid var(--w-border, #2b3342);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  will-change: transform;
+}
+
+.dash-widget-box[data-texture="carbon"] {
+  background: repeating-linear-gradient(45deg, #131720 0px, #131720 3px, #1a202c 3px, #1a202c 6px);
+}
+
+.dash-widget-box[data-texture="brushed-metal"] {
+  background: linear-gradient(135deg, #252b36 0%, #161a22 50%, #1d222b 100%);
+}
+
+.dash-canvas-root.edit-mode .dash-widget-box {
+  cursor: move;
+  outline: 1px dashed rgba(0, 229, 255, 0.35);
+}
+
+.dash-widget-box.selected {
+  outline: 2px solid var(--accent-cyan) !important;
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+}
+
+.dash-widget-content {
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+}
+
+.dash-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  border-right: 3px solid var(--accent-cyan);
+  border-bottom: 3px solid var(--accent-cyan);
+  cursor: nwse-resize;
+  z-index: 20;
+}
+
+/* Inspector Sidebar */
+.dash-inspector {
+  width: 0;
+  overflow: hidden;
+  background: rgba(14, 17, 23, 0.96);
+  border-left: 1px solid #2b3342;
+  transition: width 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-inspector.open {
+  width: 260px;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.insp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent-cyan);
+}
+
+.insp-palette, .insp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.insp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.insp-colors {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+/* Individual Modular Widgets */
+.w-dial-shell, .w-tile-shell, .w-gear-shell, .w-trip-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.w-dial-shell.warn-flash, .w-tile-shell.warn-flash, .w-rpmbar-shell.limiter-flash {
+  animation: pulseWarn 0.45s infinite alternate;
+  border-radius: 8px;
+  box-shadow: inset 0 0 18px rgba(255, 51, 75, 0.45);
+}
+
+.w-dial-title, .w-tile-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-dim);
+  letter-spacing: 0.6px;
+}
+
+.w-dial-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.w-dial-svg {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+}
+
+.w-dial-needle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 36%;
+  background: var(--w-needle, #ff334b);
+  border-radius: 2px;
+  transform-origin: bottom center;
+  transform: translate(-50%, -100%) rotate(-120deg);
+  will-change: transform;
+}
+
+.w-dial-cap {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e2e8f0;
+}
+
+.w-dial-readout {
+  position: absolute;
+  bottom: 6%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.w-dial-val {
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-dial-unit, .w-tile-unit {
+  font-size: 10px;
+  color: var(--w-accent, var(--accent-cyan));
+  font-weight: 800;
+}
+
+.w-tile-top {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.w-origin-badge {
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #9aa7b8;
+}
+
+.w-tile-main {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.w-tile-val {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.na-text {
+  font-size: 11px !important;
+  color: #ff9900;
+}
+
+.w-tile-minmax {
+  font-size: 9px;
+  color: var(--text-dim);
+  font-family: monospace;
+}
+
+.w-rpmbar-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 4px;
+}
+
+.w-rpm-led {
+  flex: 1;
+  height: 75%;
+  border-radius: 4px;
+  background: #1f2633;
+  border: 1px solid #2e3748;
+}
+
+.w-rpm-led.lit.zone-green { background: #00e676; box-shadow: 0 0 8px rgba(0, 230, 118, 0.7); }
+.w-rpm-led.lit.zone-amber { background: #ff9900; box-shadow: 0 0 8px rgba(255, 153, 0, 0.7); }
+.w-rpm-led.lit.zone-red { background: #ff334b; box-shadow: 0 0 10px rgba(255, 51, 75, 0.85); }
+
+.w-gear-big {
+  font-size: 40px;
+  font-weight: 900;
+  color: var(--accent-amber);
+  line-height: 1;
+}
+
+.w-gear-range {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-weight: 800;
+}
+
+.w-gear-aux {
+  display: flex;
+  gap: 6px;
+}
+
+.w-gear-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #1c222e;
+  color: #7e8b9b;
+}
+
+.w-gear-pill.active-amber {
+  background: rgba(255, 153, 0, 0.22);
+  color: #ffb84d;
+}
+
+.w-telltale-strip {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.w-trip-shell { align-items: stretch; justify-content: space-between; padding: 2px 4px; }
+.w-trip-cargo { font-size: 15px; font-weight: 900; color: var(--accent-cyan); }
+.w-trip-route { font-size: 12px; font-weight: 700; color: var(--text-main); }
+.w-trip-stats, .w-trip-wear-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); font-weight: 700; }
+.w-trk-wear[data-sev="amber"], .w-trl-wear[data-sev="amber"] { color: var(--accent-amber); }
+.w-trk-wear[data-sev="red"], .w-trl-wear[data-sev="red"] { color: var(--accent-red); }
+
+/* Hybrid Overlay Inside Center Switch Zone */
+.switch-zone.hybrid-active .switches-grid,
+.switch-zone.hybrid-active .classic-engine-row {
+  display: none;
+}
+
+.hybrid-overlay-host {
+  display: none;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: 10px;
+}
+
+.switch-zone.hybrid-active .hybrid-overlay-host {
+  display: block;
+}
+
+/* Share Modal */
+.share-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 12, 0.86);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+
+.share-modal.open {
+  display: flex;
+}
+
+.share-card {
+  width: min(92vw, 480px);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #131720;
+  border: 1px solid #2e3748;
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

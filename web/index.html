@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ApexDrive — Automotive & Gaming Cockpit Controller</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="css/cockpit.css" />
+</head>
+<body>
+
+  <!-- Procedural SVG Filters & Gradients -->
+  <svg style="position: absolute; width: 0; height: 0;" aria-hidden="true">
+    <defs>
+      <linearGradient id="parkingGlow" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffaa00" stop-opacity="0.8" />
+        <stop offset="100%" stop-color="#ffaa00" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="lowBeamGlow" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.9" />
+        <stop offset="100%" stop-color="#00e5ff" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="highBeamGlow" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="1.0" />
+        <stop offset="30%" stop-color="#00e5ff" stop-opacity="0.8" />
+        <stop offset="100%" stop-color="#00e5ff" stop-opacity="0" />
+      </linearGradient>
+
+      <!-- Procedural Carbon Fiber Weave Filter -->
+      <filter id="carbon-filter" x="0%" y="0%" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" result="noise" />
+        <feColorMatrix type="matrix" values="0.1 0 0 0 0.05
+                                             0 0.1 0 0 0.06
+                                             0 0 0.1 0 0.08
+                                             0 0 0 0.9 0" in="noise" result="colored" />
+        <feComposite operator="in" in2="SourceGraphic" />
+      </filter>
+    </defs>
+  </svg>
+
+  <div class="cockpit-chassis">
+
+    <!-- Top Left Bar: Brand, Settings & Status -->
+    <div style="grid-area: top-left; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;">
+      <img src="apexdrive-logo.png" alt="ApexDrive" style="width: 34px; height: 34px; border-radius: 8px; border: 1px solid #2b3342; object-fit: cover;" />
+      <button id="btn-open-cal" class="tactile-button" style="height: 36px; padding: 0 10px; flex-direction: row; gap: 5px;">
+        <span class="btn-icon">⚙️</span>
+        <span class="btn-label">SETUP</span>
+      </button>
+      <div id="status-pill" class="ping-pill disconnected">PC Offline</div>
+      <div id="telemetry-pill" class="ping-pill disconnected">ETS2: --</div>
+    </div>
+
+    <!-- Top Center HUD: Vehicle Wireframe, Headlights & Bonnet -->
+    <div class="hud-bezel">
+      <div class="hud-top-bar">
+        <span id="hud-turn-left" class="turn-arrow">◄</span>
+        <div class="car-silhouette-container">
+          <svg class="car-wireframe" viewBox="0 0 160 50">
+            <!-- Headlight Projector Beams -->
+            <polygon id="beam-left" class="headlight-beam" points="20,16 0,2 0,22" />
+            <polygon id="beam-right" class="headlight-beam" points="20,34 0,28 0,48" />
+
+            <!-- Car Body Silhouette -->
+            <path d="M 15 25 C 15 14, 25 10, 45 10 L 115 10 C 135 10, 145 14, 145 25 C 145 36, 135 40, 115 40 L 45 40 C 25 40, 15 36, 15 25 Z"
+                  fill="#171b22" stroke="#3b4454" stroke-width="1.8" />
+
+            <!-- Bonnet / Hood (Interactive Latch) -->
+            <path id="hud-bonnet" class="bonnet-indicator" d="M 18 25 C 18 16, 25 12, 48 12 L 48 38 C 25 38, 18 34, 18 25 Z"
+                  fill="#252d3a" stroke="#4f5b70" stroke-width="1.4" />
+
+            <!-- Windshield & Roof -->
+            <polygon points="50,13 72,16 72,34 50,37" fill="#0b0e13" stroke="#2c3442" stroke-width="1" />
+            <rect x="74" y="16" width="38" height="18" rx="2" fill="#1b2029" stroke="#303847" stroke-width="1" />
+            <polygon points="114,16 130,13 130,37 114,34" fill="#0b0e13" stroke="#2c3442" stroke-width="1" />
+          </svg>
+        </div>
+        <span id="hud-turn-right" class="turn-arrow">►</span>
+      </div>
+
+      <div class="hud-readouts">
+        <span id="hud-angle-val">0.0° STEER</span>
+        <span id="hud-headlight-mode">LIGHTS: OFF</span>
+        <span id="hud-bonnet-status">ETS2: STANDBY</span>
+        <span id="hud-ping-val">-- ms RTT</span>
+      </div>
+    </div>
+
+    <!-- Top Right Bar: View Switcher, Emergency Release All & Fullscreen -->
+    <div style="grid-area: top-right; display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
+      <div class="view-tabs" role="tablist" aria-label="Cockpit Views">
+        <button class="view-tab-btn active" data-view="driving">DRIVE</button>
+        <button class="view-tab-btn" data-view="dash">DASH</button>
+        <button class="view-tab-btn" data-view="cluster">CLUSTER</button>
+        <button class="view-tab-btn" data-view="job">JOB</button>
+        <button class="view-tab-btn" data-view="buttonbox">BUTTONS</button>
+      </div>
+      <button id="btn-release-all-top" class="release-all-btn" title="Release all held keys">REL ALL</button>
+      <button id="btn-fullscreen" class="tactile-button" style="height: 36px; padding: 0 10px; flex-direction: row; gap: 4px;">
+        <span class="btn-icon">⛶</span>
+      </button>
+    </div>
+
+    <!-- ==================== LEFT: STEERING WHEEL ==================== -->
+    <div class="wheel-zone" data-reserved-zone="true">
+      <div class="wheel-housing">
+        <div id="steering-wheel" class="steering-wheel">
+          <!-- 12 O'Clock Racing Alignment Stripe -->
+          <div class="alignment-marker"></div>
+
+          <!-- Red Contrast Cross-Stitching -->
+          <div class="inner-stitching"></div>
+
+          <!-- 3-Spoke Titanium Framework -->
+          <div class="wheel-spokes">
+            <div class="spoke-left"></div>
+            <div class="spoke-right"></div>
+            <div class="spoke-bottom"></div>
+          </div>
+
+          <!-- Central Horn Pad -->
+          <div id="horn-pad" class="horn-pad">
+            <span class="horn-emblem">📯</span>
+            <span class="horn-label">HORN</span>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top: 6px; font-size: 11px; color: var(--text-dim); font-family: monospace;">
+        LOCK: <span id="lock-display-label">±450°</span> • AUTO-CENTER ACTIVE
+      </div>
+    </div>
+
+    <!-- ==================== CENTER: SWITCHBOARD / HYBRID OVERLAY ==================== -->
+    <div id="switch-zone" class="switch-zone">
+      <div class="switches-grid">
+        <!-- Turn Indicators (Mutually Exclusive) -->
+        <button id="btn-turn-left" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">⬅️</span>
+          <span class="btn-label">LEFT</span>
+        </button>
+
+        <button id="btn-hazard" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">⚠️</span>
+          <span class="btn-label">HAZARD</span>
+        </button>
+
+        <button id="btn-turn-right" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">➡️</span>
+          <span class="btn-label">RIGHT</span>
+        </button>
+
+        <!-- Bonnet Latch & Headlights -->
+        <button id="btn-bonnet" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">🚗</span>
+          <span class="btn-label">BONNET</span>
+        </button>
+
+        <button id="btn-headlights" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">💡</span>
+          <span class="btn-label">LIGHTS</span>
+        </button>
+
+        <button id="btn-camera" class="tactile-button">
+          <div class="button-led"></div>
+          <span class="btn-icon">📷</span>
+          <span class="btn-label">CAMERA</span>
+        </button>
+      </div>
+
+      <!-- Engine Start / Stop Push Button -->
+      <div class="classic-engine-row" style="display: flex; align-items: center; justify-content: center; gap: 24px;">
+        <button id="btn-engine-start" class="engine-start-btn">
+          <span style="font-size: 10px; font-weight: 900; letter-spacing: 1px; color: #ff334b;">ENGINE</span>
+          <span style="font-size: 8px; font-weight: 800; color: #c0c8d4;">START/STOP</span>
+        </button>
+
+        <!-- E-Brake Switch -->
+        <button id="btn-ebrake" class="tactile-button" style="width: 90px; height: 56px;">
+          <div class="button-led"></div>
+          <span class="btn-icon">🅿️</span>
+          <span class="btn-label">E-BRAKE</span>
+        </button>
+      </div>
+
+      <!-- Hybrid Driving Overlay Host (between Steering & Pedals without covering pedals) -->
+      <div id="hybrid-overlay-host" class="hybrid-overlay-host"></div>
+    </div>
+
+    <!-- ==================== RIGHT: PEDALS & SHIFTER ==================== -->
+    <div class="pedal-zone" data-reserved-zone="true">
+      <!-- P-R-N-D Shifter Console -->
+      <div class="shifter-console">
+        <button class="gear-btn active" data-gear="P">P</button>
+        <button class="gear-btn" data-gear="R">R</button>
+        <button class="gear-btn" data-gear="N">N</button>
+        <button class="gear-btn" data-gear="D">D</button>
+      </div>
+
+      <!-- Knurled-Aluminum Pedals -->
+      <div class="pedals-wrapper">
+        <!-- Brake Pedal -->
+        <div id="pedal-brake" class="analog-pedal brake-pedal">
+          <div class="pedal-fill"></div>
+          <div class="pedal-plate brake-plate">
+            <span style="font-size: 10px; color: #3a4252;">⚙⚙⚙</span>
+            <span class="pedal-label">BRAKE</span>
+            <span style="font-size: 10px; color: #3a4252;">⚙⚙⚙</span>
+          </div>
+        </div>
+
+        <!-- Accelerator Pedal -->
+        <div id="pedal-accel" class="analog-pedal">
+          <div class="pedal-fill"></div>
+          <div class="pedal-plate">
+            <span style="font-size: 10px; color: #3a4252;">⚙⚙</span>
+            <span class="pedal-label">GAS</span>
+            <span style="font-size: 10px; color: #3a4252;">⚙⚙</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ETS2 3-VIEW STAGE (CLUSTER / JOB / BUTTON BOX) ==================== -->
+    <section id="ets2-stage" class="ets2-stage">
+      <div id="ets2-offline-banner" class="ets2-offline-banner visible">
+        ETS2 not detected — waiting for Windows companion telemetry (:53537)
+      </div>
+
+      <!-- VIEW 1: INSTRUMENT CLUSTER -->
+      <div id="panel-cluster" class="ets2-panel offline-dim">
+        <div class="cluster-grid">
+          <!-- Speedometer -->
+          <div class="gauge-card">
+            <span class="cal-label">SPEEDOMETER</span>
+            <div class="dial-wrap">
+              <svg class="dial-svg" viewBox="0 0 120 120">
+                <circle class="dial-track" cx="60" cy="60" r="45"></circle>
+                <circle id="dial-speed-fill" class="dial-fill" cx="60" cy="60" r="45"></circle>
+              </svg>
+              <div class="dial-center">
+                <span id="cluster-speed-val" class="dial-value">0</span>
+                <span id="cluster-speed-unit" class="dial-unit">KM/H</span>
+              </div>
+            </div>
+            <div style="display: flex; gap: 12px; font-size: 11px; font-weight: 700; color: var(--text-dim);">
+              <span id="cluster-speed-limit">LIMIT: --</span>
+              <span id="cluster-cruise-target">CRUISE: OFF</span>
+            </div>
+          </div>
+
+          <!-- Center Gear & Telltales -->
+          <div class="gauge-card">
+            <span class="cal-label">GEAR &amp; TELLTALES</span>
+            <div class="cluster-gear-box">
+              <div id="cluster-gear-val" class="cluster-gear-big">N</div>
+              <div id="cluster-range-val" style="font-size: 11px; font-weight: 700; color: var(--text-dim);">NEUT</div>
+            </div>
+            <div class="telltale-strip">
+              <span id="tt-left" class="telltale-pill">◄ L</span>
+              <span id="tt-right" class="telltale-pill">R ►</span>
+              <span id="tt-park" class="telltale-pill">PARK</span>
+              <span id="tt-low" class="telltale-pill">LOW</span>
+              <span id="tt-high" class="telltale-pill">HIGH</span>
+              <span id="tt-beacon" class="telltale-pill">BCN</span>
+              <span id="tt-ebrk" class="telltale-pill">E-BRK</span>
+              <span id="tt-retarder" class="telltale-pill">RET 0</span>
+              <span id="tt-diff" class="telltale-pill">DIFF</span>
+              <span id="tt-axle" class="telltale-pill">AXLE</span>
+              <span id="tt-wiper" class="telltale-pill">WIPER</span>
+              <span id="tt-trailer" class="telltale-pill">TRLR</span>
+            </div>
+          </div>
+
+          <!-- Tachometer -->
+          <div class="gauge-card">
+            <span class="cal-label">TACHOMETER</span>
+            <div class="dial-wrap">
+              <svg class="dial-svg" viewBox="0 0 120 120">
+                <circle class="dial-track" cx="60" cy="60" r="45"></circle>
+                <circle id="dial-rpm-fill" class="dial-fill rpm-fill" cx="60" cy="60" r="45"></circle>
+              </svg>
+              <div class="dial-center">
+                <span id="cluster-rpm-val" class="dial-value">0</span>
+                <span class="dial-unit">RPM</span>
+              </div>
+            </div>
+            <div style="display: flex; gap: 12px; font-size: 11px; font-weight: 700; color: var(--text-dim);">
+              <span id="cluster-elec-state">ELEC: OFF</span>
+              <span id="cluster-eng-state">ENG: OFF</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vitals Strip -->
+        <div class="vitals-row">
+          <div id="tile-fuel" class="vital-tile">
+            <span class="vital-label">FUEL</span>
+            <span id="vital-fuel" class="vital-val">-- L</span>
+          </div>
+          <div id="tile-air" class="vital-tile">
+            <span class="vital-label">AIR PSI</span>
+            <span id="vital-air" class="vital-val">--</span>
+          </div>
+          <div id="tile-oil" class="vital-tile">
+            <span class="vital-label">OIL</span>
+            <span id="vital-oil" class="vital-val">-- PSI / --°C</span>
+          </div>
+          <div id="tile-water" class="vital-tile">
+            <span class="vital-label">COOLANT</span>
+            <span id="vital-water" class="vital-val">--°C</span>
+          </div>
+          <div id="tile-batt" class="vital-tile">
+            <span class="vital-label">BATTERY</span>
+            <span id="vital-batt" class="vital-val">-- V</span>
+          </div>
+          <div id="tile-adblue" class="vital-tile">
+            <span class="vital-label">ADBLUE</span>
+            <span id="vital-adblue" class="vital-val">-- L</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: JOB & NAVIGATION -->
+      <div id="panel-job" class="ets2-panel offline-dim">
+        <div class="job-grid">
+          <div class="job-card">
+            <span class="cal-label">ACTIVE FREIGHT &amp; ROUTE</span>
+            <div id="job-cargo" style="font-size: 22px; font-weight: 900; color: var(--accent-cyan);">No Active Job</div>
+            <div id="job-route" style="font-size: 14px; font-weight: 700; color: var(--text-main);">-- → --</div>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px;">
+              <div class="vital-tile"><span class="vital-label">MASS</span><span id="job-mass" class="vital-val">-- t</span></div>
+              <div class="vital-tile"><span class="vital-label">REMAINING</span><span id="job-dist" class="vital-val">-- km</span></div>
+              <div class="vital-tile"><span class="vital-label">ETA</span><span id="job-eta" class="vital-val">--</span></div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div class="vital-tile"><span class="vital-label">REST TIMER</span><span id="job-rest" class="vital-val">--</span></div>
+              <div class="vital-tile"><span class="vital-label">GAME CLOCK</span><span id="job-clock" class="vital-val">--:--</span></div>
+            </div>
+          </div>
+
+          <div class="job-card">
+            <span class="cal-label">DAMAGE &amp; WEAR MONITOR</span>
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px;">
+                <span>Truck Max Wear</span><span id="wear-truck-pct">0.0%</span>
+              </div>
+              <div class="wear-bar-track"><div id="wear-truck-bar" class="wear-bar-fill"></div></div>
+            </div>
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px;">
+                <span>Trailer / Cargo Wear</span><span id="wear-trailer-pct">0.0%</span>
+              </div>
+              <div class="wear-bar-track"><div id="wear-trailer-bar" class="wear-bar-fill"></div></div>
+            </div>
+            <div id="job-pause-state" style="margin-top: auto; font-size: 12px; color: var(--text-dim); font-family: monospace;">
+              Telemetry status: Waiting for SDK
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 3: BUTTON BOX GRID -->
+      <div id="panel-buttonbox" class="ets2-panel">
+        <div id="bbox-container" class="bbox-sections"></div>
+      </div>
+
+      <!-- VIEW 4: MODULAR DASHBOARD EDITOR & TEMPLATES -->
+      <div id="panel-dash" class="ets2-panel">
+        <div class="dash-toolbar">
+          <select id="dash-template-select" class="cal-input" style="width:auto;min-width:190px;">
+            <option value="modern-digital-cockpit">Modern Digital Cockpit</option>
+            <option value="classic-dual-dial">Classic Dual-Dial Analog</option>
+            <option value="full-cab-button-box">Full Cab Button Box (24)</option>
+            <option value="hybrid-driving-overlay">Hybrid Driving Overlay</option>
+          </select>
+          <div id="dash-page-tabs" class="dash-page-tabs"></div>
+          <button id="dash-add-page" class="cal-pill" style="flex:0 0 auto;padding:6px 10px;">+ Page</button>
+          <button id="dash-edit-toggle" class="cal-pill" style="flex:0 0 auto;padding:6px 10px;">RUN MODE</button>
+          <button id="dash-undo" class="cal-pill" style="flex:0 0 auto;padding:6px 10px;">Undo</button>
+          <button id="dash-redo" class="cal-pill" style="flex:0 0 auto;padding:6px 10px;">Redo</button>
+          <button id="dash-reset-page" class="cal-pill" style="flex:0 0 auto;padding:6px 10px;">Reset Page</button>
+          <button id="dash-share-btn" class="cal-pill active" style="flex:0 0 auto;padding:6px 10px;">Share / Import</button>
+        </div>
+
+        <div class="dash-workspace">
+          <div id="dash-canvas-root" class="dash-canvas-root"></div>
+          <aside id="dash-inspector" class="dash-inspector"></aside>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ==================== CALIBRATION & TEST OVERLAY ==================== -->
+  <aside id="calibration-drawer" class="calibration-overlay">
+    <div class="cal-header">
+      <span class="cal-title">Cockpit Calibration & Haptics</span>
+      <button id="btn-close-cal" class="close-btn">✕</button>
+    </div>
+
+    <!-- Steering Lock Limit Configuration -->
+    <div class="cal-section">
+      <span class="cal-label">Steering Lock Range</span>
+      <div class="pill-group">
+        <button class="cal-pill" data-lock="180">±180° (Arcade)</button>
+        <button class="cal-pill" data-lock="360">±360° (GT/Sport)</button>
+        <button class="cal-pill active" data-lock="450">±450° (900° Sim)</button>
+      </div>
+    </div>
+
+    <!-- DualSense-Inspired Haptic Profiles Test -->
+    <div class="cal-section">
+      <span class="cal-label">DualSense Haptic & Audio Tests</span>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+        <button id="test-haptic-tick" class="cal-pill">15° Micro-Tick</button>
+        <button id="test-haptic-notch" class="cal-pill">Center Notch</button>
+        <button id="test-haptic-thud" class="cal-pill">Lock Thud (40ms)</button>
+        <button id="test-haptic-relay" class="cal-pill">Relay Tick-Tock</button>
+        <button id="test-haptic-latch" class="cal-pill">Bonnet Latch</button>
+        <button id="test-haptic-abs" class="cal-pill">ABS Shudder</button>
+      </div>
+    </div>
+
+    <!-- PC / Host & ETS2 Settings -->
+    <div class="cal-section">
+      <span class="cal-label">PC Companion Host (LAN / USB Tether)</span>
+      <input id="mac-host-input" type="text" value="" placeholder="Auto (window.location.hostname)" class="cal-input" />
+      <button id="btn-reconnect-host" class="cal-pill active" style="margin-top: 4px;">Connect :53536 + :53537</button>
+    </div>
+
+    <div class="cal-section">
+      <span class="cal-label">Global Display Units (Live Conversion)</span>
+      <div class="pill-group">
+        <button id="unit-kmh" class="cal-pill active">KM/H</button>
+        <button id="unit-mph" class="cal-pill">MPH</button>
+      </div>
+      <div class="pill-group">
+        <button id="unit-temp-btn" class="cal-pill">Temp: °C</button>
+        <button id="unit-press-btn" class="cal-pill">Press: bar</button>
+      </div>
+      <div class="pill-group">
+        <button id="unit-vol-btn" class="cal-pill">Vol: L</button>
+        <button id="unit-mass-btn" class="cal-pill">Mass: kg</button>
+      </div>
+      <div class="cal-drawer-row">
+        <div>
+          <span class="cal-label">Amber %</span>
+          <input id="wear-amber-input" type="number" min="5" max="95" value="50" class="cal-input" />
+        </div>
+        <div>
+          <span class="cal-label">Red %</span>
+          <input id="wear-red-input" type="number" min="10" max="100" value="80" class="cal-input" />
+        </div>
+      </div>
+      <button id="btn-ets2-mode-toggle" class="cal-pill active">ETS2 Mode: Sync Telemetry &amp; Hide Bonnet</button>
+      <button id="btn-hybrid-toggle" class="cal-pill">Hybrid Center Overlay (in DRIVE view): OFF</button>
+    </div>
+
+    <div style="font-size: 11px; color: #7e8b9b; line-height: 1.5; margin-top: auto;">
+      • Hardware-accelerated 120fps GSAP spring physics.<br />
+      • 56-byte binary APEX datagrams with IEEE 802.3 CRC32.<br />
+      • Non-blocking DualSense haptic & audio synthesis.
+    </div>
+  </aside>
+
+  <!-- ==================== .APEXDASH SHARE / IMPORT MODAL ==================== -->
+  <div id="share-modal" class="share-modal">
+    <div class="share-card">
+      <div class="cal-header">
+        <span class="cal-title">Share &amp; Import .apexdash</span>
+        <button id="btn-close-share" class="close-btn">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="share-export-file" class="cal-pill active">Export .apexdash File</button>
+        <label class="cal-pill" style="cursor:pointer;">
+          Import .apexdash File
+          <input id="share-import-file" type="file" accept=".apexdash,.json" style="display:none;" />
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="share-gen-qr" class="cal-pill">Generate QR / Chunks</button>
+        <button id="share-short-link" class="cal-pill">PC Short-Link QR</button>
+      </div>
+      <div id="share-qr-preview" style="display:flex;flex-direction:column;align-items:center;gap:6px;"></div>
+      <span class="cal-label">Paste QR Chunk / Short-Link / JSON to Import (Strictly Validated)</span>
+      <textarea id="share-paste-input" rows="3" class="cal-input" placeholder="Paste APEXDASH1:... or short-link URL"></textarea>
+      <button id="share-paste-btn" class="cal-pill active">Validate &amp; Import</button>
+      <div id="share-status" style="font-size:11px;color:#00e5ff;"></div>
+    </div>
+  </div>
+
+  <!-- Main Controller Coordinator -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

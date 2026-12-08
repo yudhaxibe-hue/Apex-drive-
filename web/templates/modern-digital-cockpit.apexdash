@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "modern-digital-cockpit",
+  "name": "Modern Digital Truck Cockpit",
+  "author": "ApexDrive",
+  "gridSize": 16,
+  "pages": [
+    {
+      "id": "digital-cluster",
+      "name": "Digital Cluster",
+      "backgroundTexture": "carbon",
+      "widgets": [
+        { "id": "md-rpmbar", "type": "rpm-led-bar", "x": 16, "y": 16, "w": 720, "h": 56, "z": 1, "config": { "ledCount": 20, "direction": "center-out", "amberStartPct": 68, "redStartPct": 85, "limiterPct": 93 } },
+        { "id": "md-telltale", "type": "telltale-bar", "x": 16, "y": 80, "w": 720, "h": 52, "z": 2, "config": {} },
+        { "id": "md-spd", "type": "digital-tile", "x": 16, "y": 144, "w": 176, "h": 112, "z": 3, "style": { "accentColor": "#00e5ff" }, "config": { "title": "SPEED", "binding": "speedMps", "warnThreshold": 95, "warnDirection": "above", "showMinMax": true } },
+        { "id": "md-gear", "type": "gear-drivetrain", "x": 208, "y": 144, "w": 160, "h": 176, "z": 4, "config": { "showRange": true, "showRetarder": true, "showEngineBrake": true } },
+        { "id": "md-rpm", "type": "digital-tile", "x": 384, "y": 144, "w": 160, "h": 112, "z": 5, "config": { "title": "RPM", "binding": "rpm", "warnThreshold": 2200, "warnDirection": "above", "showMinMax": true } },
+        { "id": "md-cons", "type": "digital-tile", "x": 560, "y": 144, "w": 176, "h": 112, "z": 6, "config": { "title": "FUEL CONS", "binding": "fuelAvgConsumptionLPerKm", "showMinMax": true } },
+        { "id": "md-fuel", "type": "digital-tile", "x": 16, "y": 272, "w": 176, "h": 96, "z": 7, "config": { "title": "FUEL", "binding": "fuelLiters", "warnThreshold": 80, "warnDirection": "below", "showMinMax": false } },
+        { "id": "md-range", "type": "digital-tile", "x": 384, "y": 272, "w": 160, "h": 96, "z": 8, "config": { "title": "RANGE", "binding": "fuelRangeM", "showMinMax": false } },
+        { "id": "md-air", "type": "digital-tile", "x": 560, "y": 272, "w": 176, "h": 96, "z": 9, "config": { "title": "AIR BRAKE", "binding": "airPressureKpa", "warnThreshold": 5.5, "warnDirection": "below", "showMinMax": true } },
+        { "id": "md-trip", "type": "trip-job-nav", "x": 16, "y": 384, "w": 432, "h": 160, "z": 10, "config": { "amberWearPct": 50, "redWearPct": 80 } },
+        { "id": "md-water", "type": "digital-tile", "x": 464, "y": 384, "w": 128, "h": 96, "z": 11, "config": { "title": "COOLANT", "binding": "waterTempK", "warnThreshold": 105, "warnDirection": "above", "showMinMax": true } },
+        { "id": "md-volt", "type": "digital-tile", "x": 608, "y": 384, "w": 128, "h": 96, "z": 12, "config": { "title": "BATTERY", "binding": "batteryVoltage", "warnThreshold": 23.5, "warnDirection": "below", "showMinMax": true } }
+      ]
+    }
+  ]
+}

@@ -135,4 +135,59 @@ class ControllerStateMachineTest {
         assertTrue(state.frontDiffLock)
         assertTrue(state.rearDiffLock)
     }
+
+    @Test
+    fun testHazardBonnetHeadlightCycleAndAutoCancelStalk() {
+        var state = SecondaryControlsState()
+        assertFalse(state.hazardActive)
+        assertFalse(state.bonnetOpen)
+        assertEquals(0, state.headlightMode)
+
+        // Hazard toggle
+        state = ControllerStateMachine.reduce(state, ControllerAction.ToggleHazard)
+        assertTrue(state.hazardActive)
+
+        // Bonnet latch toggle
+        state = ControllerStateMachine.reduce(state, ControllerAction.ToggleBonnet)
+        assertTrue(state.bonnetOpen)
+
+        // Headlights 4-stage rotary (OFF -> PARKING -> LOW -> HIGH -> OFF)
+        state = ControllerStateMachine.reduce(state, ControllerAction.CycleHeadlights)
+        assertEquals(1, state.headlightMode)
+        assertTrue(state.headlightsOn)
+
+        state = ControllerStateMachine.reduce(state, ControllerAction.CycleHeadlights)
+        assertEquals(2, state.headlightMode)
+
+        state = ControllerStateMachine.reduce(state, ControllerAction.CycleHeadlights)
+        assertEquals(3, state.headlightMode)
+
+        state = ControllerStateMachine.reduce(state, ControllerAction.CycleHeadlights)
+        assertEquals(0, state.headlightMode)
+        assertFalse(state.headlightsOn)
+
+        // Auto-cancel: Arm past 60° and cancel returning past 15°
+        state = ControllerStateMachine.reduce(state, ControllerAction.ToggleHazard) // disable hazard first
+        state = ControllerStateMachine.reduce(state, ControllerAction.ToggleLeftIndicator)
+        assertEquals(TurnIndicatorState.LEFT, state.turnIndicator)
+
+        // Turn wheel left to -40° (not yet armed)
+        state = ControllerStateMachine.reduce(state, ControllerAction.CheckAutoCancel(-40f))
+        assertFalse(state.autoCancelArmed)
+        assertEquals(TurnIndicatorState.LEFT, state.turnIndicator)
+
+        // Turn wheel left to -75° (armed!)
+        state = ControllerStateMachine.reduce(state, ControllerAction.CheckAutoCancel(-75f))
+        assertTrue(state.autoCancelArmed)
+        assertEquals(TurnIndicatorState.LEFT, state.turnIndicator)
+
+        // Returning wheel to -20° (still armed)
+        state = ControllerStateMachine.reduce(state, ControllerAction.CheckAutoCancel(-20f))
+        assertEquals(TurnIndicatorState.LEFT, state.turnIndicator)
+
+        // Returning past -15° to -10° -> auto-canceled!
+        state = ControllerStateMachine.reduce(state, ControllerAction.CheckAutoCancel(-10f))
+        assertEquals(TurnIndicatorState.OFF, state.turnIndicator)
+        assertFalse(state.autoCancelArmed)
+    }
 }

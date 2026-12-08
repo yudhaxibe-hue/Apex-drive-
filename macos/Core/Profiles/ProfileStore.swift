@@ -114,7 +114,7 @@ public final class ProfileStore: @unchecked Sendable {
                 displayName: "TextEdit (Keystroke Verification Target)",
                 match: ProfileMatchCriteria(bundleIdentifier: "com.apple.TextEdit"),
                 inputMode: .keyboardMouse,
-                keyboardMapping: KeyboardMappingConfig(),
+                keyboardMapping: KeyboardMappingConfig(enablePWM: false),
                 evidence: ProfileEvidence(
                     status: .untested,
                     notes: "Built-in macOS target for M4/M6 keystroke verification. Digital keys only; pedals map above threshold.",
@@ -178,6 +178,34 @@ public final class ProfileStore: @unchecked Sendable {
                     steeringBehaviorNote: "Digital A/D keys",
                     pedalBehaviorNote: "Digital W/S keys",
                     knownLimitations: "Must be enabled explicitly per tab/game per Spec §7.4"
+                )
+            ),
+            GameProfile(
+                profileId: "apex-profile-gta5-browser",
+                displayName: "Grand Theft Auto V (Browser / Web Port)",
+                match: ProfileMatchCriteria(bundleIdentifier: nil, browser: "Web Browser (Chrome/Brave/Safari)", browserUrlHint: "GTA 5 Web Port"),
+                inputMode: .keyboardMouse,
+                keyboardMapping: KeyboardMappingConfig(
+                    steerLeftKey: "A",
+                    steerRightKey: "D",
+                    acceleratorKey: "W",
+                    brakeKey: "S",
+                    handbrakeKey: "Space",
+                    headlightsKey: "H",
+                    cameraKey: "V",
+                    hornKey: "E",
+                    steerThreshold: 0.08,
+                    pedalThreshold: 0.08,
+                    enablePWM: true,
+                    pwmCyclePeriodMs: 35.0
+                ),
+                evidence: ProfileEvidence(
+                    status: .limited,
+                    notes: "Optimized for GTA 5 web browser ports using 35ms PWM analog steering & throttle duty-cycling to prevent keyboard jerking.",
+                    source: "Browser (Manual Override)",
+                    steeringBehaviorNote: "PWM duty-cycled A/D micro-pulsing for smooth rack turning without binary snapping",
+                    pedalBehaviorNote: "Proportional W/S throttle and trail-braking via PWM duty cycle",
+                    knownLimitations: "Select manually under Profiles or Game Detection when browser tab is active"
                 )
             ),
             GameProfile(

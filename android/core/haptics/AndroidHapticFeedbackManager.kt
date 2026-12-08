@@ -233,6 +233,7 @@ class AndroidHapticFeedbackManager(
             is HapticEffect.PedalMaxLockBump -> createOneShotScaled(effect.durationMs, effect.amplitude, intensity, minMs = 16L)
             is HapticEffect.MechanicalClunk -> createOneShotScaled(effect.durationMs, effect.amplitude, intensity, minMs = 22L)
             is HapticEffect.TactileClick -> createOneShotScaled(effect.durationMs, effect.amplitude, intensity, minMs = 9L)
+            is HapticEffect.AbsBrakePulse -> createOneShotScaled(effect.durationMs, effect.amplitude, intensity, minMs = 15L)
         }
     }
 

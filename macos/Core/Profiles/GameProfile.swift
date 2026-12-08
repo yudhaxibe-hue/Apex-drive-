@@ -56,6 +56,8 @@ public struct KeyboardMappingConfig: Codable, Sendable, Equatable {
     public var paddlePlusKey: String
     public var steerThreshold: Double
     public var pedalThreshold: Double
+    public var enablePWM: Bool
+    public var pwmCyclePeriodMs: Double
 
     public init(
         steerLeftKey: String = "A",
@@ -77,7 +79,9 @@ public struct KeyboardMappingConfig: Codable, Sendable, Equatable {
         paddleMinusKey: String = "Q",
         paddlePlusKey: String = "E",
         steerThreshold: Double = 0.16,
-        pedalThreshold: Double = 0.12
+        pedalThreshold: Double = 0.12,
+        enablePWM: Bool = true,
+        pwmCyclePeriodMs: Double = 40.0
     ) {
         self.steerLeftKey = steerLeftKey
         self.steerRightKey = steerRightKey
@@ -99,6 +103,8 @@ public struct KeyboardMappingConfig: Codable, Sendable, Equatable {
         self.paddlePlusKey = paddlePlusKey
         self.steerThreshold = steerThreshold
         self.pedalThreshold = pedalThreshold
+        self.enablePWM = enablePWM
+        self.pwmCyclePeriodMs = pwmCyclePeriodMs
     }
 
     // Backwards-compatible decoding for older M4 v1 profiles that omit D-Pad / paddle fields
@@ -124,6 +130,8 @@ public struct KeyboardMappingConfig: Codable, Sendable, Equatable {
         paddlePlusKey = try c.decodeIfPresent(String.self, forKey: .paddlePlusKey) ?? "E"
         steerThreshold = try c.decodeIfPresent(Double.self, forKey: .steerThreshold) ?? 0.16
         pedalThreshold = try c.decodeIfPresent(Double.self, forKey: .pedalThreshold) ?? 0.12
+        enablePWM = try c.decodeIfPresent(Bool.self, forKey: .enablePWM) ?? true
+        pwmCyclePeriodMs = try c.decodeIfPresent(Double.self, forKey: .pwmCyclePeriodMs) ?? 40.0
     }
 
     public var allConfiguredKeyNames: [String] {

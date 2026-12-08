@@ -70,13 +70,13 @@ object PacketCodec {
         buffer.put(dPadByte)
 
         var aux: Int = 0
-        if (secondaryState.headlightsOn) aux = aux or 0x01
+        if (secondaryState.headlightsOn || secondaryState.headlightMode > 0) aux = aux or 0x01
         if (secondaryState.cameraViewToggle) aux = aux or 0x02
         if (secondaryState.turnIndicatorLeft) aux = aux or 0x04
         if (secondaryState.turnIndicatorRight) aux = aux or 0x08
         if (secondaryState.hornActive) aux = aux or 0x10
-        if (secondaryState.frontDiffLock) aux = aux or 0x20
-        if (secondaryState.rearDiffLock) aux = aux or 0x40
+        if (secondaryState.bonnetOpen || secondaryState.frontDiffLock) aux = aux or 0x20
+        if (secondaryState.hazardActive || secondaryState.rearDiffLock) aux = aux or 0x40
         buffer.put(aux.toByte())
 
         // Calculate CRC32 over the first 52 bytes

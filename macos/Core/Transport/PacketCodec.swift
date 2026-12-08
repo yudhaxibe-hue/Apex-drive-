@@ -1,6 +1,6 @@
 import Foundation
 
-public enum TurnIndicatorState: String, Sendable {
+public enum TurnIndicatorState: String, Sendable, Equatable {
     case off = "OFF"
     case left = "LEFT"
     case right = "RIGHT"
@@ -137,6 +137,67 @@ public final class PacketCodec {
             baseAddress.storeBytes(of: timestampMs.bigEndian, toByteOffset: 4, as: UInt64.self)
         }
         return data
+    }
+
+    public static func encodeJSON(_ json: [String: Any]) -> Data? {
+        let sessionId = (json["sessionId"] as? UInt64) ?? (json["session_id"] as? UInt64) ?? 1
+        let sequence = (json["sequence"] as? UInt64) ?? (json["seq"] as? UInt64) ?? 1
+        let timestampMs = (json["timestampMs"] as? UInt64) ?? (json["ts"] as? UInt64) ?? UInt64(Date().timeIntervalSince1970 * 1000)
+        let steering = Float((json["steering"] as? Double) ?? (json["steer"] as? Double) ?? 0.0)
+        let rawAngle = Float((json["rawAngle"] as? Double) ?? (json["angle"] as? Double) ?? 0.0)
+        let accelerator = Float((json["accelerator"] as? Double) ?? (json["accel"] as? Double) ?? 0.0)
+        let brake = Float((json["brake"] as? Double) ?? 0.0)
+
+        var flags: UInt8 = 0x0E // calibrationValid, sensorValid, appActive
+        if (json["handbrake"] as? Bool) == true || (json["eBrake"] as? Bool) == true {
+            flags |= 0x01
+        }
+        if (json["paddleMinus"] as? Bool) == true {
+            flags |= 0x10
+        }
+        if (json["paddlePlus"] as? Bool) == true {
+            flags |= 0x20
+        }
+
+        let gear = UInt8((json["gear"] as? Int) ?? 0)
+        let dPad = UInt8((json["dPad"] as? Int) ?? 0)
+
+        var aux: UInt8 = 0
+        if (json["headlights"] as? Bool) == true || ((json["headlights"] as? Int) ?? 0) > 0 {
+            aux |= 0x01
+        }
+        if (json["camera"] as? Bool) == true {
+            aux |= 0x02
+        }
+        if (json["turnLeft"] as? Bool) == true {
+            aux |= 0x04
+        }
+        if (json["turnRight"] as? Bool) == true {
+            aux |= 0x08
+        }
+        if (json["horn"] as? Bool) == true {
+            aux |= 0x10
+        }
+        if (json["bonnet"] as? Bool) == true || (json["frontDiff"] as? Bool) == true {
+            aux |= 0x20
+        }
+        if (json["hazard"] as? Bool) == true || (json["rearDiff"] as? Bool) == true {
+            aux |= 0x40
+        }
+
+        return encode(
+            sessionId: sessionId,
+            sequence: sequence,
+            timestampMs: timestampMs,
+            steering: steering,
+            rawAngle: rawAngle,
+            accelerator: accelerator,
+            brake: brake,
+            flags: flags,
+            gear: gear,
+            dPad: dPad,
+            aux: aux
+        )
     }
 
     public static func decode(_ data: Data) throws -> ControllerPacket {

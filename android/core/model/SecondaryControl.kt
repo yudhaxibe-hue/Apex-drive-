@@ -50,7 +50,12 @@ data class SecondaryControlsState(
     val turnIndicator: TurnIndicatorState = TurnIndicatorState.OFF,
     val hornActive: Boolean = false,
     val paddleMinusActive: Boolean = false,
-    val paddlePlusActive: Boolean = false
+    val paddlePlusActive: Boolean = false,
+    val hazardActive: Boolean = false,
+    val bonnetOpen: Boolean = false,
+    val headlightMode: Int = 0,
+    val engineRunning: Boolean = false,
+    val autoCancelArmed: Boolean = false
 ) {
     val turnIndicatorLeft: Boolean
         get() = turnIndicator == TurnIndicatorState.LEFT
@@ -79,9 +84,14 @@ sealed interface ControllerAction {
     data object PressHorn : ControllerAction
     data object ReleaseHorn : ControllerAction
     data object ToggleHeadlights : ControllerAction
+    data object CycleHeadlights : ControllerAction
     data object ToggleCamera : ControllerAction
     data object ToggleFrontDiffLock : ControllerAction
     data object ToggleRearDiffLock : ControllerAction
+    data object ToggleHazard : ControllerAction
+    data object ToggleBonnet : ControllerAction
+    data object ToggleEngineStart : ControllerAction
+    data class CheckAutoCancel(val angleDegrees: Float) : ControllerAction
     data object LifecyclePause : ControllerAction
     data object ResetSafe : ControllerAction
 }
@@ -157,7 +167,19 @@ object ControllerStateMachine {
         }
 
         ControllerAction.ToggleHeadlights -> {
-            state.copy(headlightsOn = !state.headlightsOn)
+            val next = !state.headlightsOn
+            state.copy(
+                headlightsOn = next,
+                headlightMode = if (next) 2 else 0
+            )
+        }
+
+        ControllerAction.CycleHeadlights -> {
+            val nextMode = (state.headlightMode + 1) % 4
+            state.copy(
+                headlightMode = nextMode,
+                headlightsOn = nextMode > 0
+            )
         }
 
         ControllerAction.ToggleCamera -> {
@@ -170,6 +192,42 @@ object ControllerStateMachine {
 
         ControllerAction.ToggleRearDiffLock -> {
             state.copy(rearDiffLock = !state.rearDiffLock)
+        }
+
+        ControllerAction.ToggleHazard -> {
+            state.copy(hazardActive = !state.hazardActive)
+        }
+
+        ControllerAction.ToggleBonnet -> {
+            state.copy(bonnetOpen = !state.bonnetOpen)
+        }
+
+        ControllerAction.ToggleEngineStart -> {
+            state.copy(engineRunning = !state.engineRunning)
+        }
+
+        is ControllerAction.CheckAutoCancel -> {
+            if (state.turnIndicator == TurnIndicatorState.OFF || state.hazardActive) {
+                state
+            } else if (state.turnIndicator == TurnIndicatorState.LEFT) {
+                if (action.angleDegrees <= -60f) {
+                    state.copy(autoCancelArmed = true)
+                } else if (state.autoCancelArmed && action.angleDegrees >= -15f) {
+                    state.copy(turnIndicator = TurnIndicatorState.OFF, autoCancelArmed = false)
+                } else {
+                    state
+                }
+            } else if (state.turnIndicator == TurnIndicatorState.RIGHT) {
+                if (action.angleDegrees >= 60f) {
+                    state.copy(autoCancelArmed = true)
+                } else if (state.autoCancelArmed && action.angleDegrees <= 15f) {
+                    state.copy(turnIndicator = TurnIndicatorState.OFF, autoCancelArmed = false)
+                } else {
+                    state
+                }
+            } else {
+                state
+            }
         }
 
         ControllerAction.LifecyclePause -> {

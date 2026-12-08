@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <ApplicationIcon>Assets\apexdrive.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ApexDrive.Core\ApexDrive.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="SCSSdkClient" Version="1.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\..\shared\ets2-keymap.json" Link="ets2-keymap.json" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="Assets\apexdrive-logo.png" />
+  </ItemGroup>
+</Project>

@@ -605,4 +605,112 @@ final class ApexDriveCoreTests: XCTestCase {
         router.isEmergencyDisabled = true
         XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
     }
+
+    func testWebSocketReceiverLifecycleAndBinaryCodec() throws {
+        let ws = WebSocketReceiver(port: 53539) // Use test port to avoid conflict
+        XCTAssertFalse(ws.isListening)
+        try ws.start()
+        XCTAssertTrue(ws.isListening)
+        ws.stop()
+        XCTAssertFalse(ws.isListening)
+
+        // Verify JSON-to-PacketCodec binary conversion helper
+        let sampleJson: [String: Any] = [
+            "sessionId": UInt64(42),
+            "sequence": UInt64(10),
+            "timestampMs": UInt64(1700000000000),
+            "steering": 0.75,
+            "rawAngle": 33.75,
+            "accelerator": 0.90,
+            "brake": 0.0,
+            "gear": 3,
+            "eBrake": true,
+            "turnRight": true,
+            "headlights": true,
+            "bonnet": true
+        ]
+        let encoded = try XCTUnwrap(PacketCodec.encodeJSON(sampleJson))
+        XCTAssertEqual(encoded.count, PacketCodec.packetLength)
+
+        let decoded = try PacketCodec.decode(encoded)
+        XCTAssertEqual(decoded.sessionId, 42)
+        XCTAssertEqual(decoded.sequence, 10)
+        XCTAssertEqual(decoded.steering, 0.75, accuracy: 0.001)
+        XCTAssertEqual(decoded.rawAngle, 33.75, accuracy: 0.001)
+        XCTAssertEqual(decoded.accelerator, 0.90, accuracy: 0.001)
+        XCTAssertEqual(decoded.brake, 0.0, accuracy: 0.001)
+        XCTAssertEqual(decoded.gearLabel, "D")
+        XCTAssertTrue(decoded.isHandbrakeEngaged)
+        XCTAssertEqual(decoded.turnIndicatorState, TurnIndicatorState.right)
+        XCTAssertTrue(decoded.headlightsOn)
+        XCTAssertTrue(decoded.frontDiffLock) // bonnet maps to 0x20
+    }
+
+    func testPwmProportionalSteeringAndPedals() throws {
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let adapter = KeyboardMouseAdapter(sink: sink)
+
+        let pwmProfile = GameProfile(
+            profileId: "apex-test-pwm",
+            displayName: "PWM Test Profile",
+            match: ProfileMatchCriteria(bundleIdentifier: "com.test.pwm"),
+            inputMode: .keyboardMouse,
+            keyboardMapping: KeyboardMappingConfig(
+                steerThreshold: 0.10,
+                pedalThreshold: 0.10,
+                enablePWM: true,
+                pwmCyclePeriodMs: 40.0
+            ),
+            evidence: ProfileEvidence(status: .inputVerified, notes: "PWM steering test")
+        )
+
+        // Steer left 50% (-0.55), gas 50% (0.55) -> duty = (0.55 - 0.10) / 0.90 = 0.50 (50% duty)
+        let pkt = try PacketCodec.decode(
+            PacketCodec.encode(
+                sessionId: 1,
+                sequence: 1,
+                timestampMs: 100,
+                steering: -0.55,
+                rawAngle: -25.0,
+                accelerator: 0.55,
+                brake: 0.0
+            )
+        )
+
+        adapter.apply(packet: pkt, profile: pwmProfile)
+
+        // At t=0, 'A' (0) and 'W' (13) are pressed down immediately
+        XCTAssertTrue(sink.events.contains(.init(keyCode: 0, keyDown: true)))
+        XCTAssertTrue(sink.events.contains(.init(keyCode: 13, keyDown: true)))
+
+        // Wait for duty cycle release (~20ms for 50% of 40ms)
+        let exp = expectation(description: "PWM duty release")
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(45)) {
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 0.5)
+
+        // After 45ms, release events must have been posted
+        XCTAssertTrue(sink.events.contains(.init(keyCode: 0, keyDown: false)))
+        XCTAssertTrue(sink.events.contains(.init(keyCode: 13, keyDown: false)))
+
+        // Full lock (100% left -1.0) holds down continuously without release
+        let pktFullLock = try PacketCodec.decode(
+            PacketCodec.encode(
+                sessionId: 1,
+                sequence: 2,
+                timestampMs: 150,
+                steering: -1.0,
+                rawAngle: -45.0,
+                accelerator: 0.0,
+                brake: 0.0
+            )
+        )
+        adapter.apply(packet: pktFullLock, profile: pwmProfile)
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.contains(0))
+
+        // Releasing inputs clears everything
+        adapter.releaseAllInputs(reason: "Test complete")
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
+    }
 }

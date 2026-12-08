@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "hybrid-driving-overlay",
+  "name": "Hybrid Driving Overlay (Center Safe Zone)",
+  "author": "ApexDrive",
+  "gridSize": 16,
+  "pages": [
+    {
+      "id": "hybrid-center",
+      "name": "Hybrid Center",
+      "backgroundTexture": "none",
+      "widgets": [
+        { "id": "hy-rpmbar", "type": "rpm-led-bar", "x": 8, "y": 8, "w": 256, "h": 48, "z": 1, "config": { "ledCount": 12, "direction": "ltr", "amberStartPct": 70, "redStartPct": 86 } },
+        { "id": "hy-spd", "type": "digital-tile", "x": 8, "y": 64, "w": 128, "h": 80, "z": 2, "config": { "title": "SPEED", "binding": "speedMps", "showMinMax": false } },
+        { "id": "hy-gear", "type": "gear-drivetrain", "x": 144, "y": 64, "w": 120, "h": 80, "z": 3, "config": { "showRange": false, "showRetarder": true, "showEngineBrake": false } },
+        { "id": "hy-telltale", "type": "telltale-bar", "x": 8, "y": 152, "w": 256, "h": 48, "z": 4, "config": {} },
+        { "id": "hy-ebrk", "type": "button-switch", "x": 8, "y": 208, "w": 124, "h": 64, "z": 5, "config": { "actionId": "engine_brake_toggle", "label": "ENG BRK", "icon": "🛑", "mode": "toggle" } },
+        { "id": "hy-cruise", "type": "button-switch", "x": 140, "y": 208, "w": 124, "h": 64, "z": 6, "config": { "actionId": "cruise_toggle", "label": "CRUISE", "icon": "🧭", "mode": "toggle" } },
+        { "id": "hy-beacon", "type": "button-switch", "x": 8, "y": 280, "w": 124, "h": 64, "z": 7, "config": { "actionId": "beacon", "label": "BEACON", "icon": "🚨", "mode": "toggle" } },
+        { "id": "hy-wipers", "type": "button-switch", "x": 140, "y": 280, "w": 124, "h": 64, "z": 8, "config": { "actionId": "wipers", "label": "WIPERS", "icon": "🌧️", "mode": "tap" } }
+      ]
+    }
+  ]
+}

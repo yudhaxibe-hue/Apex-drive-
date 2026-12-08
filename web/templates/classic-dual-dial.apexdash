@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "classic-dual-dial",
+  "name": "Classic Dual-Dial Analog Cluster",
+  "author": "ApexDrive",
+  "gridSize": 16,
+  "pages": [
+    {
+      "id": "analog-main",
+      "name": "Dual Dials",
+      "backgroundTexture": "brushed-metal",
+      "widgets": [
+        { "id": "cd-telltale", "type": "telltale-bar", "x": 16, "y": 16, "w": 720, "h": 52, "z": 1, "config": {} },
+        { "id": "cd-speed", "type": "analog-dial", "x": 16, "y": 80, "w": 224, "h": 224, "z": 2, "style": { "needleColor": "#ff334b" }, "config": { "title": "SPEED", "binding": "speedMps", "min": 0, "max": 140, "tickCount": 8, "sweepAngle": 250, "warnThreshold": 95, "warnDirection": "above" } },
+        { "id": "cd-trip", "type": "trip-job-nav", "x": 256, "y": 80, "w": 240, "h": 160, "z": 3, "config": { "amberWearPct": 50, "redWearPct": 80 } },
+        { "id": "cd-gear", "type": "gear-drivetrain", "x": 256, "y": 256, "w": 240, "h": 112, "z": 4, "config": { "showRange": true, "showRetarder": true, "showEngineBrake": true } },
+        { "id": "cd-rpm", "type": "analog-dial", "x": 512, "y": 80, "w": 224, "h": 224, "z": 5, "style": { "needleColor": "#ff9900" }, "config": { "title": "RPM", "binding": "rpm", "min": 0, "max": 2500, "tickCount": 6, "sweepAngle": 240, "warnThreshold": 2200, "warnDirection": "above" } },
+        { "id": "cd-air", "type": "analog-dial", "x": 16, "y": 320, "w": 160, "h": 160, "z": 6, "config": { "title": "AIR PSI/BAR", "binding": "airPressureKpa", "min": 0, "max": 12, "tickCount": 7, "sweepAngle": 210, "warnThreshold": 5.5, "warnDirection": "below" } },
+        { "id": "cd-fuel", "type": "analog-dial", "x": 576, "y": 320, "w": 160, "h": 160, "z": 7, "config": { "title": "FUEL", "binding": "fuelLiters", "min": 0, "max": 600, "tickCount": 5, "sweepAngle": 180, "warnThreshold": 80, "warnDirection": "below" } },
+        { "id": "cd-oil", "type": "digital-tile", "x": 192, "y": 384, "w": 176, "h": 96, "z": 8, "config": { "title": "OIL PRESS", "binding": "oilPressureKpa", "showMinMax": true } },
+        { "id": "cd-water", "type": "digital-tile", "x": 384, "y": 384, "w": 176, "h": 96, "z": 9, "config": { "title": "WATER TEMP", "binding": "waterTempK", "warnThreshold": 105, "warnDirection": "above", "showMinMax": true } }
+      ]
+    }
+  ]
+}

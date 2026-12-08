@@ -104,6 +104,15 @@ fun DashboardCockpitScreen(
             is ControllerAction.PressPaddleMinus,
             is ControllerAction.PressPaddlePlus ->
                 hapticController.triggerTactileControl(TactileControlType.PADDLE_SHIFT)
+            is ControllerAction.ToggleHazard ->
+                hapticController.triggerTactileControl(TactileControlType.HAZARD)
+            is ControllerAction.ToggleBonnet ->
+                hapticController.triggerMechanicalControl(MechanicalControlType.BONNET_LATCH)
+            is ControllerAction.CycleHeadlights ->
+                hapticController.triggerTactileControl(TactileControlType.HEADLIGHTS)
+            is ControllerAction.ToggleEngineStart ->
+                hapticController.triggerTactileControl(TactileControlType.ENGINE_START)
+            is ControllerAction.CheckAutoCancel,
             is ControllerAction.ReleaseDPad,
             is ControllerAction.ReleaseHorn,
             is ControllerAction.ReleasePaddleMinus,
@@ -122,6 +131,7 @@ fun DashboardCockpitScreen(
     }
 
     LaunchedEffect(processedSteering) {
+        dispatch(ControllerAction.CheckAutoCancel(processedSteering.rawAngleDegrees))
         hapticController.onSteeringUpdated(
             rawAngleDegrees = processedSteering.rawAngleDegrees,
             visualWheelDegrees = processedSteering.visualWheelDegrees,

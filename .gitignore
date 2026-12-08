@@ -26,3 +26,14 @@ xcuserdata/
 
 # Antigravity / Agent
 .agent/
+.agents/
+
+# Node / Vite
+node_modules/
+web/dist/
+
+# .NET / Visual Studio
+windows/**/bin/
+windows/**/obj/
+.vs/
+*.user

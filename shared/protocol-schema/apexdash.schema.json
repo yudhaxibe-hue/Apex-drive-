@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apexdrive.local/schema/apexdash.schema.json",
+  "title": "ApexDrive Modular Dashboard Profile (.apexdash)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "pages"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "author": { "type": "string", "maxLength": 64 },
+    "createdAt": { "type": "string", "maxLength": 40 },
+    "gridSize": { "type": "integer", "minimum": 4, "maximum": 64 },
+    "assets": {
+      "type": "object",
+      "maxProperties": 12,
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 200000,
+        "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "widgets"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+          "backgroundTexture": {
+            "type": "string",
+            "enum": ["none", "carbon", "brushed-metal", "slate", "custom-image"]
+          },
+          "backgroundImageId": { "type": "string", "maxLength": 64 },
+          "widgets": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "type", "x", "y", "w", "h"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                "type": { "type": "string", "minLength": 1, "maxLength": 48 },
+                "x": { "type": "number", "minimum": 0, "maximum": 4000 },
+                "y": { "type": "number", "minimum": 0, "maximum": 4000 },
+                "w": { "type": "number", "minimum": 40, "maximum": 2000 },
+                "h": { "type": "number", "minimum": 40, "maximum": 2000 },
+                "z": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                "style": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "bgColor": { "type": "string", "maxLength": 32 },
+                    "accentColor": { "type": "string", "maxLength": 32 },
+                    "needleColor": { "type": "string", "maxLength": 32 },
+                    "glowColor": { "type": "string", "maxLength": 32 },
+                    "borderColor": { "type": "string", "maxLength": 32 },
+                    "fontFamily": { "type": "string", "maxLength": 48 },
+                    "opacity": { "type": "number", "minimum": 0.1, "maximum": 1.0 },
+                    "texture": { "type": "string", "enum": ["none", "carbon", "brushed-metal", "custom-image"] },
+                    "imageId": { "type": "string", "maxLength": 64 }
+                  }
+                },
+                "config": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

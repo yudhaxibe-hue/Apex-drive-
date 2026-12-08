@@ -13,7 +13,8 @@ enum class HapticPedalId {
 
 enum class MechanicalControlType {
     GEAR_SHIFT,
-    E_BRAKE
+    E_BRAKE,
+    BONNET_LATCH
 }
 
 enum class TactileControlType {
@@ -24,7 +25,9 @@ enum class TactileControlType {
     DIFF_LOCK,
     TURN_SIGNAL,
     PADDLE_SHIFT,
-    CALIBRATE
+    CALIBRATE,
+    HAZARD,
+    ENGINE_START
 }
 
 /**
@@ -102,4 +105,12 @@ sealed class HapticEffect(
         val durationMs: Int = 12,
         val amplitude: Int = 160
     ) : HapticEffect(priority = HapticPriority.MEDIUM, totalDurationMs = durationMs.toLong())
+
+    /**
+     * Rapid ABS shudder vibration pulse when brake pressure exceeds 85%.
+     */
+    data class AbsBrakePulse(
+        val durationMs: Int = 20,
+        val amplitude: Int = 240
+    ) : HapticEffect(priority = HapticPriority.HIGH, totalDurationMs = durationMs.toLong())
 }

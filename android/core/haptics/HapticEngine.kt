@@ -261,6 +261,8 @@ class HapticEngine(
                 HapticEffect.MechanicalClunk(control = control, durationMs = 30, amplitude = 220)
             MechanicalControlType.E_BRAKE ->
                 HapticEffect.MechanicalClunk(control = control, durationMs = 32, amplitude = 230)
+            MechanicalControlType.BONNET_LATCH ->
+                HapticEffect.MechanicalClunk(control = control, durationMs = 28, amplitude = 210)
         }
     }
 
@@ -279,7 +281,9 @@ class HapticEngine(
             TactileControlType.CAMERA,
             TactileControlType.DIFF_LOCK,
             TactileControlType.TURN_SIGNAL,
-            TactileControlType.CALIBRATE ->
+            TactileControlType.CALIBRATE,
+            TactileControlType.HAZARD,
+            TactileControlType.ENGINE_START ->
                 HapticEffect.TactileClick(control = control, durationMs = 12, amplitude = 160)
         }
     }

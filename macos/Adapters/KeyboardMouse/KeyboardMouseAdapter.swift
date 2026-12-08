@@ -86,6 +86,18 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     private var lastTurnState: TurnIndicatorState?
     private var lastGear: UInt8?
 
+    // PWM Proportional Duty-Cycle Engine (Smooth Analog Steering & Pedals for Keyboard Games)
+    private var pwmTimer: DispatchSourceTimer?
+    private var isPwmRunning = false
+    private var currentPwmPeriodMs: Double = 40.0
+    private var pwmSteerKey: UInt16?
+    private var pwmSteerDuty: Double = 0.0
+    private var pwmAccelKey: UInt16?
+    private var pwmAccelDuty: Double = 0.0
+    private var pwmBrakeKey: UInt16?
+    private var pwmBrakeDuty: Double = 0.0
+    private var pendingReleaseItems: [UInt16: DispatchWorkItem] = [:]
+
     public private(set) var totalKeyEventsPosted: UInt64 = 0
     public private(set) var lastActionSummary: String = "Idle"
 
@@ -121,23 +133,59 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
             let mapping = profile.keyboardMapping
             var desiredKeys: Set<UInt16> = []
 
-            // Steering mapped cleanly to mutually exclusive left/right digital keys
             let rawSteer = Double(packet.steering)
             let steer = profile.steering.invertSteering ? -rawSteer : rawSteer
-            if steer <= -mapping.steerThreshold, let k = KeyCodeCatalog.keyCode(for: mapping.steerLeftKey) {
-                desiredKeys.insert(k)
-            } else if steer >= mapping.steerThreshold, let k = KeyCodeCatalog.keyCode(for: mapping.steerRightKey) {
-                desiredKeys.insert(k)
-            }
+            let steerLeftCode = KeyCodeCatalog.keyCode(for: mapping.steerLeftKey)
+            let steerRightCode = KeyCodeCatalog.keyCode(for: mapping.steerRightKey)
+            let accelCode = KeyCodeCatalog.keyCode(for: mapping.acceleratorKey)
+            let brakeCode = KeyCodeCatalog.keyCode(for: mapping.brakeKey)
 
-            // Pedals (binary threshold in keyboard fallback mode, never misrepresented as true analog)
-            if Double(packet.accelerator) >= mapping.pedalThreshold,
-               let k = KeyCodeCatalog.keyCode(for: mapping.acceleratorKey) {
-                desiredKeys.insert(k)
-            }
-            if Double(packet.brake) >= mapping.pedalThreshold,
-               let k = KeyCodeCatalog.keyCode(for: mapping.brakeKey) {
-                desiredKeys.insert(k)
+            if mapping.enablePWM {
+                // Analog PWM Proportional Duty-Cycle for Steering
+                if steer <= -mapping.steerThreshold, let k = steerLeftCode {
+                    let range = max(0.01, 1.0 - mapping.steerThreshold)
+                    let duty = min(1.0, max(0.0, (-steer - mapping.steerThreshold) / range))
+                    updatePwmSteer(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
+                } else if steer >= mapping.steerThreshold, let k = steerRightCode {
+                    let range = max(0.01, 1.0 - mapping.steerThreshold)
+                    let duty = min(1.0, max(0.0, (steer - mapping.steerThreshold) / range))
+                    updatePwmSteer(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
+                } else {
+                    updatePwmSteer(key: nil, duty: 0.0, periodMs: mapping.pwmCyclePeriodMs)
+                }
+
+                // Analog PWM Proportional Duty-Cycle for Accelerator
+                let rawAccel = Double(packet.accelerator)
+                if rawAccel >= mapping.pedalThreshold, let k = accelCode {
+                    let range = max(0.01, 1.0 - mapping.pedalThreshold)
+                    let duty = min(1.0, max(0.0, (rawAccel - mapping.pedalThreshold) / range))
+                    updatePwmAccel(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
+                } else {
+                    updatePwmAccel(key: nil, duty: 0.0, periodMs: mapping.pwmCyclePeriodMs)
+                }
+
+                // Analog PWM Proportional Duty-Cycle for Brake
+                let rawBrake = Double(packet.brake)
+                if rawBrake >= mapping.pedalThreshold, let k = brakeCode {
+                    let range = max(0.01, 1.0 - mapping.pedalThreshold)
+                    let duty = min(1.0, max(0.0, (rawBrake - mapping.pedalThreshold) / range))
+                    updatePwmBrake(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
+                } else {
+                    updatePwmBrake(key: nil, duty: 0.0, periodMs: mapping.pwmCyclePeriodMs)
+                }
+            } else {
+                // Legacy Binary Digital Threshold Mode
+                if steer <= -mapping.steerThreshold, let k = steerLeftCode {
+                    desiredKeys.insert(k)
+                } else if steer >= mapping.steerThreshold, let k = steerRightCode {
+                    desiredKeys.insert(k)
+                }
+                if Double(packet.accelerator) >= mapping.pedalThreshold, let k = accelCode {
+                    desiredKeys.insert(k)
+                }
+                if Double(packet.brake) >= mapping.pedalThreshold, let k = brakeCode {
+                    desiredKeys.insert(k)
+                }
             }
 
             // Hold-while-active controls
@@ -166,8 +214,9 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
                 break
             }
 
-            // Diff keys: release unneeded keys before pressing new ones
-            let keysToRelease = heldKeyCodes.subtracting(desiredKeys)
+            // Diff keys: release unneeded keys before pressing new ones (excluding keys actively managed by PWM)
+            let pwmManagedKeys: Set<UInt16> = mapping.enablePWM ? Set([pwmSteerKey, pwmAccelKey, pwmBrakeKey].compactMap { $0 }) : []
+            let keysToRelease = heldKeyCodes.subtracting(desiredKeys).subtracting(pwmManagedKeys)
             let keysToPress = desiredKeys.subtracting(heldKeyCodes)
 
             for code in keysToRelease.sorted() {
@@ -238,11 +287,159 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     }
 
     private func releaseAllLocked(reason: String) {
+        stopPwmTimer()
+        pwmSteerKey = nil
+        pwmSteerDuty = 0.0
+        pwmAccelKey = nil
+        pwmAccelDuty = 0.0
+        pwmBrakeKey = nil
+        pwmBrakeDuty = 0.0
         for code in heldKeyCodes.sorted() {
             _ = sink.sendKey(keyCode: code, keyDown: false)
             totalKeyEventsPosted += 1
         }
         heldKeyCodes.removeAll()
         lastActionSummary = "Released all keys (\(reason))"
+    }
+
+    // MARK: - PWM Engine Implementation
+    private func updatePwmSteer(key: UInt16?, duty: Double, periodMs: Double) {
+        if pwmSteerKey != key, let oldKey = pwmSteerKey {
+            if let existing = pendingReleaseItems.removeValue(forKey: oldKey) {
+                existing.cancel()
+            }
+            if heldKeyCodes.contains(oldKey) {
+                if sink.sendKey(keyCode: oldKey, keyDown: false) {
+                    heldKeyCodes.remove(oldKey)
+                    totalKeyEventsPosted += 1
+                }
+            }
+        }
+        pwmSteerKey = key
+        pwmSteerDuty = duty
+        processChannelPwm(key: key, duty: duty, periodMs: periodMs)
+        ensurePwmTimerRunning(periodMs: periodMs)
+    }
+
+    private func updatePwmAccel(key: UInt16?, duty: Double, periodMs: Double) {
+        if pwmAccelKey != key, let oldKey = pwmAccelKey {
+            if let existing = pendingReleaseItems.removeValue(forKey: oldKey) {
+                existing.cancel()
+            }
+            if heldKeyCodes.contains(oldKey) {
+                if sink.sendKey(keyCode: oldKey, keyDown: false) {
+                    heldKeyCodes.remove(oldKey)
+                    totalKeyEventsPosted += 1
+                }
+            }
+        }
+        pwmAccelKey = key
+        pwmAccelDuty = duty
+        processChannelPwm(key: key, duty: duty, periodMs: periodMs)
+        ensurePwmTimerRunning(periodMs: periodMs)
+    }
+
+    private func updatePwmBrake(key: UInt16?, duty: Double, periodMs: Double) {
+        if pwmBrakeKey != key, let oldKey = pwmBrakeKey {
+            if let existing = pendingReleaseItems.removeValue(forKey: oldKey) {
+                existing.cancel()
+            }
+            if heldKeyCodes.contains(oldKey) {
+                if sink.sendKey(keyCode: oldKey, keyDown: false) {
+                    heldKeyCodes.remove(oldKey)
+                    totalKeyEventsPosted += 1
+                }
+            }
+        }
+        pwmBrakeKey = key
+        pwmBrakeDuty = duty
+        processChannelPwm(key: key, duty: duty, periodMs: periodMs)
+        ensurePwmTimerRunning(periodMs: periodMs)
+    }
+
+    private func ensurePwmTimerRunning(periodMs: Double) {
+        currentPwmPeriodMs = periodMs
+        let hasActivePwm = (pwmSteerDuty > 0.05 && pwmSteerKey != nil) ||
+                           (pwmAccelDuty > 0.05 && pwmAccelKey != nil) ||
+                           (pwmBrakeDuty > 0.05 && pwmBrakeKey != nil)
+
+        if hasActivePwm && !isPwmRunning {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            let interval = DispatchTimeInterval.milliseconds(Int(periodMs.rounded()))
+            timer.schedule(deadline: .now() + interval, repeating: interval)
+            timer.setEventHandler { [weak self] in
+                self?.tickPwm()
+            }
+            timer.resume()
+            pwmTimer = timer
+            isPwmRunning = true
+        } else if !hasActivePwm && isPwmRunning {
+            stopPwmTimer()
+        }
+    }
+
+    private func stopPwmTimer() {
+        pwmTimer?.cancel()
+        pwmTimer = nil
+        isPwmRunning = false
+        for (_, item) in pendingReleaseItems {
+            item.cancel()
+        }
+        pendingReleaseItems.removeAll()
+    }
+
+    private func tickPwm() {
+        let period = currentPwmPeriodMs
+        processChannelPwm(key: pwmSteerKey, duty: pwmSteerDuty, periodMs: period)
+        processChannelPwm(key: pwmAccelKey, duty: pwmAccelDuty, periodMs: period)
+        processChannelPwm(key: pwmBrakeKey, duty: pwmBrakeDuty, periodMs: period)
+    }
+
+    private func processChannelPwm(key: UInt16?, duty: Double, periodMs: Double) {
+        guard let key = key else { return }
+
+        if let existing = pendingReleaseItems.removeValue(forKey: key) {
+            existing.cancel()
+        }
+
+        if duty >= 0.95 {
+            // Full lock: hold key continuously
+            if !heldKeyCodes.contains(key) {
+                if sink.sendKey(keyCode: key, keyDown: true) {
+                    heldKeyCodes.insert(key)
+                    totalKeyEventsPosted += 1
+                }
+            }
+        } else if duty > 0.05 {
+            // Pulse: press key down at start of cycle
+            if !heldKeyCodes.contains(key) {
+                if sink.sendKey(keyCode: key, keyDown: true) {
+                    heldKeyCodes.insert(key)
+                    totalKeyEventsPosted += 1
+                }
+            }
+            // Schedule key release after (periodMs * duty)
+            let activeMs = max(4.0, periodMs * duty)
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                if self.heldKeyCodes.contains(key) {
+                    if self.sink.sendKey(keyCode: key, keyDown: false) {
+                        self.heldKeyCodes.remove(key)
+                        self.totalKeyEventsPosted += 1
+                    }
+                }
+                self.pendingReleaseItems.removeValue(forKey: key)
+            }
+            pendingReleaseItems[key] = workItem
+            queue.asyncAfter(deadline: .now() + .milliseconds(Int(activeMs.rounded())), execute: workItem)
+        } else {
+            // Off: release immediately
+            if heldKeyCodes.contains(key) {
+                if sink.sendKey(keyCode: key, keyDown: false) {
+                    heldKeyCodes.remove(key)
+                    totalKeyEventsPosted += 1
+                }
+            }
+        }
     }
 }

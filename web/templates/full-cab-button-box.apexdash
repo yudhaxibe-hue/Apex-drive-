@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "full-cab-button-box",
+  "name": "Full Cab Button Box (24 Switches)",
+  "author": "ApexDrive",
+  "gridSize": 16,
+  "pages": [
+    {
+      "id": "cab-switches",
+      "name": "24 Cab Switches",
+      "backgroundTexture": "carbon",
+      "widgets": [
+        { "id": "bb-01", "type": "button-switch", "x": 16,  "y": 16,  "w": 112, "h": 80, "z": 1,  "config": { "actionId": "ignition_toggle", "label": "IGNITION", "icon": "⚡", "mode": "tap" } },
+        { "id": "bb-02", "type": "button-switch", "x": 144, "y": 16,  "w": 112, "h": 80, "z": 2,  "config": { "actionId": "engine_crank", "label": "CRANK", "icon": "🔑", "mode": "long_press", "holdMs": 550 } },
+        { "id": "bb-03", "type": "button-switch", "x": 272, "y": 16,  "w": 112, "h": 80, "z": 3,  "config": { "actionId": "parking_brake", "label": "PARK BRK", "icon": "🅿️", "mode": "toggle" } },
+        { "id": "bb-04", "type": "button-switch", "x": 400, "y": 16,  "w": 112, "h": 80, "z": 4,  "config": { "actionId": "engine_brake_toggle", "label": "ENG BRK", "icon": "🛑", "mode": "toggle" } },
+        { "id": "bb-05", "type": "button-switch", "x": 528, "y": 16,  "w": 112, "h": 80, "z": 5,  "config": { "actionId": "retarder_up", "label": "RETARD +", "icon": "⏫", "mode": "tap" } },
+        { "id": "bb-06", "type": "button-switch", "x": 656, "y": 16,  "w": 112, "h": 80, "z": 6,  "config": { "actionId": "retarder_down", "label": "RETARD -", "icon": "⏬", "mode": "tap" } },
+
+        { "id": "bb-07", "type": "button-switch", "x": 16,  "y": 112, "w": 112, "h": 80, "z": 7,  "config": { "actionId": "light_mode", "label": "LIGHTS", "icon": "💡", "mode": "tap" } },
+        { "id": "bb-08", "type": "button-switch", "x": 144, "y": 112, "w": 112, "h": 80, "z": 8,  "config": { "actionId": "high_beam", "label": "HIGH BEAM", "icon": "🔦", "mode": "toggle" } },
+        { "id": "bb-09", "type": "button-switch", "x": 272, "y": 112, "w": 112, "h": 80, "z": 9,  "config": { "actionId": "hazard", "label": "HAZARD", "icon": "⚠️", "mode": "toggle" } },
+        { "id": "bb-10", "type": "button-switch", "x": 400, "y": 112, "w": 112, "h": 80, "z": 10, "config": { "actionId": "beacon", "label": "BEACON", "icon": "🚨", "mode": "toggle" } },
+        { "id": "bb-11", "type": "button-switch", "x": 528, "y": 112, "w": 112, "h": 80, "z": 11, "config": { "actionId": "wipers", "label": "WIPERS", "icon": "🌧️", "mode": "tap" } },
+        { "id": "bb-12", "type": "button-switch", "x": 656, "y": 112, "w": 112, "h": 80, "z": 12, "config": { "actionId": "air_horn", "label": "AIR HORN", "icon": "📯", "mode": "momentary" } },
+
+        { "id": "bb-13", "type": "button-switch", "x": 16,  "y": 208, "w": 112, "h": 80, "z": 13, "config": { "actionId": "diff_lock", "label": "DIFF LOCK", "icon": "⚙️", "mode": "toggle" } },
+        { "id": "bb-14", "type": "button-switch", "x": 144, "y": 208, "w": 112, "h": 80, "z": 14, "config": { "actionId": "truck_axle_lift", "label": "TRK AXLE", "icon": "🚛", "mode": "toggle" } },
+        { "id": "bb-15", "type": "button-switch", "x": 272, "y": 208, "w": 112, "h": 80, "z": 15, "config": { "actionId": "trailer_axle_lift", "label": "TRL AXLE", "icon": "🚚", "mode": "toggle" } },
+        { "id": "bb-16", "type": "button-switch", "x": 400, "y": 208, "w": 112, "h": 80, "z": 16, "config": { "actionId": "cruise_toggle", "label": "CRUISE", "icon": "🧭", "mode": "toggle" } },
+        { "id": "bb-17", "type": "button-switch", "x": 528, "y": 208, "w": 112, "h": 80, "z": 17, "config": { "actionId": "trailer_attach", "label": "DETACH", "icon": "🔗", "mode": "confirm_required" } },
+        { "id": "bb-18", "type": "button-switch", "x": 656, "y": 208, "w": 112, "h": 80, "z": 18, "config": { "actionId": "interact", "label": "ENTER", "icon": "⏎", "mode": "tap" } },
+
+        { "id": "bb-19", "type": "button-switch", "x": 16,  "y": 304, "w": 112, "h": 80, "z": 19, "config": { "actionId": "susp_front_up", "label": "F SUSP ▲", "icon": "⬆️", "mode": "momentary" } },
+        { "id": "bb-20", "type": "button-switch", "x": 144, "y": 304, "w": 112, "h": 80, "z": 20, "config": { "actionId": "susp_front_down", "label": "F SUSP ▼", "icon": "⬇️", "mode": "momentary" } },
+        { "id": "bb-21", "type": "button-switch", "x": 272, "y": 304, "w": 112, "h": 80, "z": 21, "config": { "actionId": "window_left_up", "label": "L WIN ▲", "icon": "🪟", "mode": "momentary" } },
+        { "id": "bb-22", "type": "button-switch", "x": 400, "y": 304, "w": 112, "h": 80, "z": 22, "config": { "actionId": "window_left_down", "label": "L WIN ▼", "icon": "🪟", "mode": "momentary" } },
+        { "id": "bb-23", "type": "button-switch", "x": 528, "y": 304, "w": 112, "h": 80, "z": 23, "config": { "actionId": "advisor_mode", "label": "ADVISOR", "icon": "🗺️", "mode": "tap" } },
+        { "id": "bb-24", "type": "button-switch", "x": 656, "y": 304, "w": 112, "h": 80, "z": 24, "config": { "actionId": "world_map", "label": "MAP", "icon": "🌍", "mode": "tap" } }
+      ]
+    }
+  ]
+}

@@ -47,7 +47,7 @@ public struct LiveControllerSnapshot: Equatable, Sendable {
 }
 
 @MainActor
-public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, SessionManagerDelegate {
+public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, WebSocketReceiverDelegate, SessionManagerDelegate {
     @Published public private(set) var isListening: Bool = false
     @Published public private(set) var isPhoneConnected: Bool = false
     @Published public private(set) var phoneIpAddress: String = "Not connected"
@@ -75,7 +75,9 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     }
 
     public let port: UInt16 = 53535
+    public let wsPort: UInt16 = 53536
     private let receiver: UdpReceiver
+    private let wsReceiver: WebSocketReceiver
     private let sessionManager: SessionManager
     private let foregroundDetector: WorkspaceForegroundAppDetector
     private let profileStore: ProfileStore
@@ -90,6 +92,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
 
     public init() {
         self.receiver = UdpReceiver(port: 53535)
+        self.wsReceiver = WebSocketReceiver(port: 53536)
         self.sessionManager = SessionManager(watchdogTimeoutSeconds: 0.200)
         self.foregroundDetector = WorkspaceForegroundAppDetector()
         self.profileStore = ProfileStore()
@@ -106,6 +109,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         )
 
         self.receiver.delegate = self
+        self.wsReceiver.delegate = self
         self.sessionManager.delegate = self
 
         self.foregroundApp = foregroundDetector.currentApp
@@ -139,18 +143,20 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         do {
             sessionManager.start()
             try receiver.start()
+            try? wsReceiver.start()
             isListening = true
-            diagnostics.record(category: "Transport", message: "UDP receiver listening on port \(port)")
+            diagnostics.record(category: "Transport", message: "UDP (:53535) & WebSocket (:53536) receivers listening")
             logs = diagnostics.snapshot()
         } catch {
             isListening = false
-            diagnostics.record(category: "Error", message: "Failed to start UDP listener: \(error.localizedDescription)")
+            diagnostics.record(category: "Error", message: "Failed to start listener: \(error.localizedDescription)")
             logs = diagnostics.snapshot()
         }
     }
 
     public func stopReceiver() {
         receiver.stop()
+        wsReceiver.stop()
         sessionManager.stop()
         router.releaseAll(reason: "Receiver stopped")
         isListening = false
@@ -350,6 +356,28 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     // MARK: - UdpReceiverDelegate (called on UDP queue)
     nonisolated public func udpReceiverDidReceiveData(_ data: Data, from address: String, sourcePort: UInt16) {
         sessionManager.processIncomingData(data, from: address)
+    }
+
+    // MARK: - WebSocketReceiverDelegate (called on WebSocket queue)
+    nonisolated public func webSocketReceiverDidReceive(data: Data, from address: String, replyHandler: @escaping (Data) -> Void) {
+        if data.count == PacketCodec.packetLength {
+            sessionManager.processIncomingData(data, from: address)
+            if let ts = try? PacketCodec.decode(data).timestampMs {
+                let ack = PacketCodec.encodeAck(timestampMs: ts)
+                replyHandler(ack)
+            }
+        } else if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let encoded = PacketCodec.encodeJSON(json) {
+                sessionManager.processIncomingData(encoded, from: address)
+                let ts = (json["timestampMs"] as? UInt64) ?? UInt64(Date().timeIntervalSince1970 * 1000)
+                let ack = PacketCodec.encodeAck(timestampMs: ts)
+                replyHandler(ack)
+            }
+        }
+    }
+
+    nonisolated public func webSocketReceiverClientDidDisconnect(address: String) {
+        sessionManager.resetSession()
     }
 
     // MARK: - SessionManagerDelegate (called on SessionManager queue)
