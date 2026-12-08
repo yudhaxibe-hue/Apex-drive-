@@ -19,9 +19,16 @@ public enum KeyCodeCatalog {
         "Y": 16, "T": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22,
         "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
         "]": 30, "O": 31, "U": 32, "[": 33, "I": 34, "P": 35, "L": 37,
-        "J": 38, "K": 40, ";": 41, ",": 43, "/": 44, "N": 45, "M": 46,
+        "J": 38, "'": 39, "K": 40, ";": 41, ",": 43, "/": 44, "N": 45, "M": 46,
         ".": 47, "TAB": 48, "SPACE": 49, "RETURN": 36, "ENTER": 36,
-        "ESC": 53, "SHIFT": 56, "CTRL": 59, "OPTION": 58,
+        "ESC": 53, "SHIFT": 56, "LSHIFT": 56, "CTRL": 59, "LCTRL": 59, "OPTION": 58,
+        "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98, "F8": 100,
+        "PGUP": 116, "PAGEUP": 116, "PGDN": 121, "PAGEDOWN": 121,
+        "HOME": 115, "END": 119, "INS": 114, "INSERT": 114, "DEL": 117, "DELETE": 117,
+        "NUM0": 82, "NUMPAD0": 82, "NUM1": 83, "NUMPAD1": 83, "NUM2": 84, "NUMPAD2": 84,
+        "NUM3": 85, "NUMPAD3": 85, "NUM4": 86, "NUMPAD4": 86, "NUM6": 88, "NUMPAD6": 88,
+        "NUM7": 89, "NUMPAD7": 89, "NUM8": 91, "NUMPAD8": 91, "NUM9": 92, "NUMPAD9": 92,
+        "NUM.": 65, "NUMPADDOT": 65, "NUM+": 69, "NUMPADPLUS": 69, "NUM-": 78, "NUMPADMINUS": 78,
         "LEFT": 123, "RIGHT": 124, "DOWN": 125, "UP": 126
     ]
 
@@ -97,6 +104,63 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     private var pwmBrakeKey: UInt16?
     private var pwmBrakeDuty: Double = 0.0
     private var pendingReleaseItems: [UInt16: DispatchWorkItem] = [:]
+
+    public static let ets2ActionKeyMap: [String: String] = [
+        "ignition_toggle": "E", "engine_crank": "E", "parking_brake": "SPACE",
+        "engine_brake_toggle": "B", "engine_brake_up": "NUM+", "engine_brake_down": "NUM-",
+        "retarder_up": ";", "retarder_down": "'", "diff_lock": "V",
+        "truck_axle_lift": "U", "trailer_axle_lift": "Y", "gear_shift_up": "LSHIFT", "gear_shift_down": "LCTRL",
+        "light_mode": "L", "high_beam": "K", "hazard": "F", "beacon": "O",
+        "light_horn": "J", "air_horn": "N", "horn": "H", "wipers": "P",
+        "blinker_left": "[", "blinker_right": "]", "cruise_toggle": "C",
+        "cruise_speed_up": "PGUP", "cruise_speed_down": "PGDN", "cruise_resume": "HOME", "cruise_adaptive_dist": "END",
+        "trailer_attach": "T", "window_left_up": "INS", "window_left_down": "DEL",
+        "window_right_up": "NUM7", "window_right_down": "NUM1",
+        "susp_front_up": "NUM8", "susp_front_down": "NUM2", "susp_rear_up": "NUM9", "susp_rear_down": "NUM3", "susp_reset": "NUM0",
+        "dashboard_mode": "I", "dashboard_map_zoom": "NUM.", "interact": "ENTER",
+        "mirrors_toggle": "F2", "advisor_mode": "F3", "light_mirror_adjust": "F4",
+        "advisor_nav": "F5", "advisor_job": "F6", "advisor_diag": "F7", "advisor_info": "F8",
+        "world_map": "M", "garage_manager": "G", "radio": "R",
+        "cam_interior": "1", "cam_chase": "2", "cam_top": "3", "cam_bumper": "7", "cam_wheel": "8",
+        "look_left": "NUM4", "look_right": "NUM6"
+    ]
+
+    public func triggerEts2Button(buttonId: String, action: String) -> (ok: Bool, reason: String) {
+        guard let keyName = Self.ets2ActionKeyMap[buttonId],
+              let code = KeyCodeCatalog.keyCode(for: keyName) else {
+            return (false, "Unknown ETS2 button '\(buttonId)'")
+        }
+        var resultOk = true
+        var resultMsg = "Tap \(keyName)"
+        queue.sync {
+            switch action.lowercased() {
+            case "press":
+                resultOk = sink.sendKey(keyCode: code, keyDown: true)
+                if resultOk { heldKeyCodes.insert(code) }
+                resultMsg = "KeyDown \(keyName)"
+            case "release":
+                heldKeyCodes.remove(code)
+                resultOk = sink.sendKey(keyCode: code, keyDown: false)
+                resultMsg = "KeyUp \(keyName)"
+            default:
+                let holdSec: Double = buttonId == "engine_crank" ? 0.65 : 0.070
+                resultOk = sink.sendKey(keyCode: code, keyDown: true)
+                if resultOk {
+                    heldKeyCodes.insert(code)
+                    let item = DispatchWorkItem { [weak self] in
+                        guard let self = self else { return }
+                        self.heldKeyCodes.remove(code)
+                        _ = self.sink.sendKey(keyCode: code, keyDown: false)
+                    }
+                    pendingReleaseItems[code]?.cancel()
+                    pendingReleaseItems[code] = item
+                    queue.asyncAfter(deadline: .now() + holdSec, execute: item)
+                }
+                resultMsg = resultOk ? "Tap \(keyName) (\(Int(holdSec * 1000)) ms)" : "Accessibility permission required"
+            }
+        }
+        return (resultOk, resultMsg)
+    }
 
     public private(set) var totalKeyEventsPosted: UInt64 = 0
     public private(set) var lastActionSummary: String = "Idle"

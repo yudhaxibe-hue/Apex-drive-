@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
 import ApexDriveCore
 
@@ -918,16 +919,36 @@ struct ConnectionView: View {
                 .font(.largeTitle.bold())
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Enter any active Wi-Fi IP below on Honor 200 (Config -> Mac IPv4):")
+                Text("Enter any active Wi-Fi IP below on Android or Web (or scan QR):")
                     .font(.headline)
                 if coordinator.localIpAddresses.isEmpty {
                     Text("No active non-loopback IPv4 interfaces detected.")
                         .foregroundColor(.red)
                 } else {
-                    ForEach(coordinator.localIpAddresses, id: \.self) { ip in
-                        Text("\(ip)  (UDP Port \(coordinator.port))")
-                            .font(.title3.monospaced().bold())
-                            .foregroundColor(.cyan)
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(coordinator.localIpAddresses, id: \.self) { ip in
+                                Text("\(ip)  (UDP \(coordinator.port) / ETS2 :53537)")
+                                    .font(.title3.monospaced().bold())
+                                    .foregroundColor(.cyan)
+                            }
+                            Toggle("Stream Built-In ETS2 Test Telemetry (:53537)", isOn: Binding(
+                                get: { coordinator.useSimulatorTelemetry },
+                                set: { coordinator.useSimulatorTelemetry = $0 }
+                            ))
+                            .padding(.top, 6)
+                        }
+                        Spacer()
+                        if let firstIp = coordinator.localIpAddresses.first,
+                           let qrImage = generatePairQrImage(ip: firstIp) {
+                            Image(nsImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: 112, height: 112)
+                                .padding(6)
+                                .background(Color.white)
+                                .cornerRadius(8)
+                        }
                     }
                 }
             }
@@ -1216,4 +1237,18 @@ struct TelemetryTile: View {
         .background(Color.black.opacity(0.22))
         .cornerRadius(8)
     }
+}
+
+private func generatePairQrImage(ip rawEntry: String) -> NSImage? {
+    let cleanIp = rawEntry.components(separatedBy: ": ").last ?? rawEntry
+    let hostName = (Host.current().localizedName ?? "Mac").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Mac"
+    let pairUrl = "apexdrive://pair?host=\(cleanIp)&udp=53535&ws=53537&os=macos&name=\(hostName)"
+    let context = CIContext()
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(pairUrl.utf8)
+    filter.correctionLevel = "M"
+    guard let output = filter.outputImage else { return nil }
+    let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+    guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+    return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
 }

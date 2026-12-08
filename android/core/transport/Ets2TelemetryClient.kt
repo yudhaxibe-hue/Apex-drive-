@@ -25,7 +25,7 @@ import kotlin.random.Random
  * - Signs button events with IEEE 802.3 CRC32 and tracks pending ACKs
  */
 class Ets2TelemetryClient(
-    initialHost: String = "10.167.84.208",
+    initialHost: String = "",
     private val port: Int = 53537,
     private val sessionIdProvider: () -> Long
 ) {
@@ -50,18 +50,25 @@ class Ets2TelemetryClient(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _incomingDashJson = MutableStateFlow<String?>(null)
+    val incomingDashJson: StateFlow<String?> = _incomingDashJson.asStateFlow()
+
     init {
         startConnectionLoop()
     }
 
     fun setHost(host: String) {
         val clean = host.trim()
-        if (clean == targetHost || clean.isEmpty()) return
+        if (clean == targetHost) return
         targetHost = clean
         connectionGeneration++
         closeSocket()
         merger.reset()
         _telemetry.value = Ets2TelemetryState(wsConnected = false)
+    }
+
+    fun clearIncomingDash() {
+        _incomingDashJson.value = null
     }
 
     fun getMinMax(key: String): Pair<Float, Float>? = merger.getMinMax(key)
@@ -91,7 +98,7 @@ class Ets2TelemetryClient(
             if (!ok) {
                 pendingBySeq.remove(seq)
                 refreshPendingButtons()
-                _statusBanner.value = "Telemetry (:53537) offline — connect Windows companion"
+                _statusBanner.value = "Companion telemetry (:53537) offline — pair Windows or Mac host"
             }
         }
         return true
@@ -128,6 +135,10 @@ class Ets2TelemetryClient(
             while (isActive) {
                 val gen = connectionGeneration
                 val host = targetHost
+                if (host.isBlank()) {
+                    delay(900L)
+                    continue
+                }
                 try {
                     val socket = Socket()
                     socket.connect(InetSocketAddress(host, port), 1500)
@@ -238,7 +249,9 @@ class Ets2TelemetryClient(
             return
         }
         val obj = try { JSONObject(text) } catch (_: Exception) { return }
-        if (obj.optInt("v", 0) == 1 && obj.optString("type") == "btn_ack") {
+        val v = obj.optInt("v", 0)
+        val type = obj.optString("type")
+        if (v == 1 && type == "btn_ack") {
             val seq = obj.optLong("seq", -1L)
             pendingBySeq.remove(seq)
             refreshPendingButtons()
@@ -246,6 +259,21 @@ class Ets2TelemetryClient(
             val reason = obj.optString("reason")
             if (status == "blocked" || status == "invalid") {
                 _statusBanner.value = reason.ifEmpty { "Button action $status" }
+            }
+        } else if (v == 1 && type == "dash_push") {
+            val profileObj = obj.optJSONObject("profile")
+            if (profileObj != null) {
+                _incomingDashJson.value = profileObj.toString()
+                val layoutId = obj.optString("layoutId", profileObj.optString("id", ""))
+                val rev = obj.optInt("rev", 1)
+                val ack = JSONObject().apply {
+                    put("v", 1)
+                    put("type", "dash_ack")
+                    put("layoutId", layoutId)
+                    put("rev", rev)
+                    put("status", "applied")
+                }.toString()
+                scope.launch { sendTextFrame(ack) }
             }
         }
     }

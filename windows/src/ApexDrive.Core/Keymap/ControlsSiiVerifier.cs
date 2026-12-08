@@ -136,4 +136,30 @@ public static partial class ControlsSiiVerifier
 
         return new ControlsSiiReport(matched, mismatched, unbound, missing, items);
     }
+
+    /// <summary>
+    /// Fills any unbound mix line whose action matches ets2-keymap with its primary keyboard.* binding,
+    /// returning the patched content plus number of updated mix lines.
+    /// </summary>
+    public static (string Content, int UpdatedCount) AutoBindUnboundActions(string controlsSiiContent, Ets2Keymap keymap)
+    {
+        var mixByName = keymap.Actions.Values
+            .Where(a => !string.IsNullOrWhiteSpace(a.ControlsSiiMix) && KeyToSiiTokens.ContainsKey(a.Key))
+            .GroupBy(a => a.ControlsSiiMix, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        int updated = 0;
+        string patched = MixLineRegex().Replace(controlsSiiContent, match =>
+        {
+            string mixName = match.Groups[1].Value.Trim();
+            string expr = match.Groups[2].Value.Trim();
+            if (!mixByName.TryGetValue(mixName, out var entry)) return match.Value;
+            if (expr.Contains("keyboard.", StringComparison.OrdinalIgnoreCase)) return match.Value;
+            string token = KeyToSiiTokens[entry.Key][0];
+            string nextExpr = string.IsNullOrWhiteSpace(expr) ? token : $"{expr} | {token}";
+            updated++;
+            return match.Value.Replace($"`{match.Groups[2].Value}`", $"`{nextExpr}`");
+        });
+        return (patched, updated);
+    }
 }

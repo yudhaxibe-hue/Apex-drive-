@@ -1,8 +1,15 @@
 package com.apexdrive.core.model
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class DashWidgetStyle(
     val bgColor: String = "#151922",
@@ -108,7 +115,7 @@ object ApexDashValidator {
             val pageId = sanitizeText(pObj.optString("id", "page-${pIdx + 1}"), 64).ifEmpty { "page-${pIdx + 1}" }
             val pageName = sanitizeText(pObj.optString("name", "Page ${pIdx + 1}"), 48).ifEmpty { "Page ${pIdx + 1}" }
             val bgTex = pObj.optString("backgroundTexture", "carbon")
-                .takeIf { it in setOf("none", "carbon", "brushed-metal", "slate") } ?: "carbon"
+                .takeIf { it in setOf("none", "carbon", "brushed-metal", "slate", "custom-image") } ?: "carbon"
 
             val wArr = pObj.optJSONArray("widgets") ?: JSONArray()
             if (wArr.length() > 64) {
@@ -309,8 +316,7 @@ object ApexDashTemplates {
                         z = i + 1,
                         config = mapOf(
                             "actionId" to actionId,
-                            "label" to (def?.label ?: actionId),
-                            "icon" to (def?.icon ?: "🔘")
+                            "label" to (def?.label ?: actionId)
                         )
                     )
                 }
@@ -326,6 +332,9 @@ class ApexDashLayoutStore(private val context: Context? = null) {
     private val redoStack = ArrayDeque<ApexDashProfile>()
     var profile: ApexDashProfile = restoreOrDefault()
         private set
+
+    private val _profileFlow = MutableStateFlow(profile)
+    val profileFlow: StateFlow<ApexDashProfile> = _profileFlow.asStateFlow()
 
     fun canUndo(): Boolean = undoStack.isNotEmpty()
     fun canRedo(): Boolean = redoStack.isNotEmpty()
@@ -438,6 +447,7 @@ class ApexDashLayoutStore(private val context: Context? = null) {
     }
 
     private fun persist() {
+        _profileFlow.value = profile
         try {
             val prefs = context?.getSharedPreferences("apexdrive_dash_store", Context.MODE_PRIVATE) ?: return
             prefs.edit().putString("active_apexdash", ApexDashValidator.toJson(profile)).apply()
@@ -454,5 +464,64 @@ class ApexDashLayoutStore(private val context: Context? = null) {
             }
         } catch (_: Exception) {}
         return ApexDashTemplates.modernDigital
+    }
+}
+
+object CloudDashClient {
+    private const val CATALOG_URL = "https://apexdrive-api.apexdrive-yudha.workers.dev/v1/dash/catalog"
+    private const val SHARE_URL = "https://apexdrive-api.apexdrive-yudha.workers.dev/v1/dash/share"
+
+    suspend fun fetchCatalog(): List<ApexDashProfile> = withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(CATALOG_URL).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            if (conn.responseCode !in 200..299) return@withContext ApexDashTemplates.all
+            val raw = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = JSONObject(raw).optJSONArray("templates") ?: return@withContext ApexDashTemplates.all
+            val out = mutableListOf<ApexDashProfile>()
+            for (i in 0 until arr.length()) {
+                val res = ApexDashValidator.validateJson(arr.getJSONObject(i).toString())
+                if (res.ok && res.profile != null) out += res.profile
+            }
+            out.ifEmpty { ApexDashTemplates.all }
+        } catch (_: Exception) {
+            ApexDashTemplates.all
+        }
+    }
+
+    suspend fun fetchDashFromUrl(urlStr: String): ApexDashValidationResult = withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            if (conn.responseCode !in 200..299) {
+                return@withContext ApexDashValidationResult(false, errors = listOf("HTTP ${conn.responseCode}"))
+            }
+            ApexDashValidator.validateJson(conn.inputStream.bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            ApexDashValidationResult(false, errors = listOf(e.message ?: "Download failed"))
+        }
+    }
+
+    suspend fun shareProfile(profile: ApexDashProfile): String? = withContext(Dispatchers.IO) {
+        try {
+            val json = ApexDashValidator.toJson(profile)
+            val conn = (URL(SHARE_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 5000
+                readTimeout = 6000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            conn.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return@withContext null
+            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(resp).optString("url").takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
     }
 }

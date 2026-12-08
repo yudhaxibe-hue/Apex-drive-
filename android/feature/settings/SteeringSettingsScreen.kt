@@ -1,27 +1,57 @@
 package com.apexdrive.feature.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apexdrive.core.haptics.HapticSettings
+import com.apexdrive.core.model.MassUnit
 import com.apexdrive.core.model.PedalCurveType
 import com.apexdrive.core.model.PedalSettings
+import com.apexdrive.core.model.PressureUnit
+import com.apexdrive.core.model.SpeedUnit
+import com.apexdrive.core.model.TempUnit
+import com.apexdrive.core.model.UnitPreferences
 import com.apexdrive.core.steering.ResponseCurveType
+import com.apexdrive.core.steering.SteeringEngine
+import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
 import com.apexdrive.core.transport.ConnectionTelemetry
+import com.apexdrive.core.transport.DiscoveredHost
+import com.apexdrive.core.ui.ApexPalette
+import com.apexdrive.core.update.UpdateState
+import kotlin.math.roundToInt
+
+private enum class SettingsTab(val title: String, val icon: ImageVector) {
+    CONNECTION("Connection & QR", Icons.Rounded.Wifi),
+    STEERING("Steering & 180° Adapt", Icons.Rounded.DirectionsCar),
+    PEDALS_HAPTICS("Pedals & Haptics", Icons.Rounded.Tune),
+    UPDATES_ETS2("Updates & ETS2", Icons.Rounded.SystemUpdateAlt)
+}
 
 @Composable
 fun SteeringSettingsScreen(
@@ -31,6 +61,17 @@ fun SteeringSettingsScreen(
     hapticSettings: HapticSettings = HapticSettings(),
     showSecondaryControls: Boolean,
     telemetry: ConnectionTelemetry,
+    discoveredHosts: List<DiscoveredHost> = emptyList(),
+    isScanningHosts: Boolean = false,
+    updateState: UpdateState = UpdateState.Idle,
+    currentAppVersion: String = "2.0.0",
+    unitPreferences: UnitPreferences = UnitPreferences(),
+    onUnitsChanged: (UnitPreferences) -> Unit = {},
+    onScanHosts: () -> Unit = {},
+    onLaunchQrScanner: () -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onReplayOnboarding: () -> Unit = {},
     onCalibrateNow: () -> Unit,
     onSaveAll: (
         steeringSettings: SteeringSettings,
@@ -44,434 +85,536 @@ fun SteeringSettingsScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var hostInput by remember { mutableStateOf(telemetry.targetHost) }
-    var portInput by remember { mutableStateOf(telemetry.targetPort.toString()) }
+    var activeTab by remember { mutableStateOf(SettingsTab.CONNECTION) }
+    var hostInput by remember(telemetry.targetHost) { mutableStateOf(telemetry.targetHost) }
+    var portInput by remember(telemetry.targetPort) { mutableStateOf(telemetry.targetPort.toString()) }
 
-    var sensitivity by remember { mutableFloatStateOf(currentSettings.sensitivity) }
+    var inputMode by remember { mutableStateOf(currentSettings.inputMode) }
     var maxAngle by remember { mutableFloatStateOf(currentSettings.maxAngleDegrees) }
     var visualWheelLock by remember { mutableFloatStateOf(currentSettings.visualMaxWheelDegrees) }
-    var deadZoneDeg by remember { mutableFloatStateOf(currentSettings.effectiveDeadZoneDegrees()) }
+    var deadZoneDeg by remember { mutableFloatStateOf(currentSettings.deadZoneDegrees) }
+    var sensitivity by remember { mutableFloatStateOf(currentSettings.sensitivity) }
     var curveType by remember { mutableStateOf(currentSettings.responseCurve) }
+    var adaptRatio20 by remember { mutableFloatStateOf(currentSettings.adaptRatioAt20Percent) }
+    var speedAdaptiveDamping by remember { mutableStateOf(currentSettings.speedAdaptiveDamping) }
+    var touchSelfCenter by remember { mutableStateOf(currentSettings.touchSelfCenterOnRelease) }
     var smoothingMs by remember { mutableFloatStateOf(currentSettings.smoothingTimeConstantSeconds * 1000f) }
-    var invertSteering by remember { mutableStateOf(currentSettings.invertDirection) }
+    var invertAxis by remember { mutableStateOf(currentSettings.invertDirection) }
 
     var accelSens by remember { mutableFloatStateOf(acceleratorSettings.sensitivity) }
     var accelCurve by remember { mutableStateOf(acceleratorSettings.responseCurve) }
     var brakeSens by remember { mutableFloatStateOf(brakeSettings.sensitivity) }
     var brakeCurve by remember { mutableStateOf(brakeSettings.responseCurve) }
+    var secondaryVisible by remember { mutableStateOf(showSecondaryControls) }
 
     var hapticsEnabled by remember { mutableStateOf(hapticSettings.enabled) }
     var hapticIntensity by remember { mutableFloatStateOf(hapticSettings.intensityFraction) }
-    var steeringTickInterval by remember { mutableFloatStateOf(hapticSettings.steeringTickIntervalDegrees) }
-    var centerNotchEnabled by remember { mutableStateOf(hapticSettings.steeringCenterNotchEnabled) }
-    var lockThudEnabled by remember { mutableStateOf(hapticSettings.steeringLockThudEnabled) }
-    var pedalHapticsEnabled by remember { mutableStateOf(hapticSettings.pedalHapticsEnabled) }
-    var controlsHapticsEnabled by remember { mutableStateOf(hapticSettings.controlsHapticsEnabled) }
-
-    var showSecondary by remember { mutableStateOf(showSecondaryControls) }
+    var hapticSteerInterval by remember { mutableFloatStateOf(hapticSettings.steeringTickIntervalDegrees) }
+    var hapticCenterNotch by remember { mutableStateOf(hapticSettings.steeringCenterNotchEnabled) }
+    var hapticLockThud by remember { mutableStateOf(hapticSettings.steeringLockThudEnabled) }
+    var hapticPedals by remember { mutableStateOf(hapticSettings.pedalHapticsEnabled) }
+    var hapticControls by remember { mutableStateOf(hapticSettings.controlsHapticsEnabled) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xE60B0D11))
-            .padding(vertical = 12.dp, horizontal = 24.dp)
+            .background(Color(0xD80A0C10))
+            .padding(10.dp)
+            .imePadding()
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF17191E))
-                .border(1.dp, Color(0xFF2B2F39), RoundedCornerShape(12.dp))
-                .padding(16.dp)
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.94f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(ApexPalette.SlateSurface)
+                .border(1.5.dp, ApexPalette.BrushedBezel, RoundedCornerShape(14.dp))
         ) {
+            // Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ApexPalette.MatteGridBg)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = "APEXDRIVE COCKPIT & CONNECTION",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                TextButton(onClick = onDismiss) {
-                    Text("✕ Close", color = Color(0xFF90A4AE), fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, tint = ApexPalette.AmberGlow, modifier = Modifier.size(18.dp))
+                    Text("APEXDRIVE CAB SETTINGS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (telemetry.isConnected) ApexPalette.GreenOk.copy(alpha = 0.2f) else ApexPalette.AmberGlow.copy(alpha = 0.2f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (telemetry.isConnected) "LINKED • ${telemetry.rttMs}ms" else "DISCOVERING",
+                            color = if (telemetry.isConnected) ApexPalette.GreenOk else ApexPalette.AmberGlow,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(32.dp)) {
+                        Text("Cancel", color = ApexPalette.TextSecondary, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val parsedPort = portInput.toIntOrNull()?.coerceIn(1024, 65535) ?: 53535
+                            onSaveAll(
+                                SteeringSettings(
+                                    inputMode = inputMode,
+                                    maxAngleDegrees = maxAngle.coerceIn(30f, 180f),
+                                    visualMaxWheelDegrees = visualWheelLock.coerceIn(60f, 180f),
+                                    deadZoneDegrees = deadZoneDeg.coerceIn(0f, 12f),
+                                    deadZoneFraction = null,
+                                    sensitivity = sensitivity.coerceIn(0.4f, 2.2f),
+                                    responseCurve = curveType,
+                                    progressiveExponent = currentSettings.progressiveExponent,
+                                    adaptRatioAt20Percent = adaptRatio20.coerceIn(0.20f, 0.60f),
+                                    speedAdaptiveDamping = speedAdaptiveDamping,
+                                    touchSelfCenterOnRelease = touchSelfCenter,
+                                    smoothingTimeConstantSeconds = (smoothingMs / 1000f).coerceIn(0.005f, 0.25f),
+                                    invertDirection = invertAxis
+                                ),
+                                acceleratorSettings.copy(sensitivity = accelSens, responseCurve = accelCurve),
+                                brakeSettings.copy(sensitivity = brakeSens, responseCurve = brakeCurve),
+                                HapticSettings(
+                                    enabled = hapticsEnabled,
+                                    intensityFraction = hapticIntensity,
+                                    steeringTickIntervalDegrees = hapticSteerInterval,
+                                    steeringCenterNotchEnabled = hapticCenterNotch,
+                                    steeringLockThudEnabled = hapticLockThud,
+                                    pedalHapticsEnabled = hapticPedals,
+                                    controlsHapticsEnabled = hapticControls
+                                ),
+                                secondaryVisible,
+                                hostInput.trim(),
+                                parsedPort
+                            )
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.AmberGlow),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Save & Apply", color = ApexPalette.DeepCharcoal, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    }
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Connection Section
+            // Tab Strip + Content Split
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // Left Vertical Menu Rail
                 Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF111317))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .width(178.dp)
+                        .fillMaxHeight()
+                        .background(Color(0xFF121419))
+                        .padding(8.dp)
                 ) {
-                    Text(
-                        text = "MAC COMPANION WI-FI UDP (${if (telemetry.isConnected) "CONNECTED ${telemetry.rttMs}ms" else "LISTENING / WAITING"} • TX: ${telemetry.packetsSent})",
-                        color = if (telemetry.isConnected) Color(0xFF00E676) else Color(0xFFFFB300),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = hostInput,
-                            onValueChange = { hostInput = it },
-                            label = { Text("Mac IPv4", fontSize = 10.sp) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color(0xFFD0D6E0),
-                                focusedBorderColor = Color(0xFF00E5FF),
-                                unfocusedBorderColor = Color(0xFF2F3440)
-                            ),
-                            modifier = Modifier.weight(2f)
-                        )
-                        OutlinedTextField(
-                            value = portInput,
-                            onValueChange = { portInput = it.filter { c -> c.isDigit() } },
-                            label = { Text("UDP Port", fontSize = 10.sp) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color(0xFFD0D6E0),
-                                focusedBorderColor = Color(0xFF00E5FF),
-                                unfocusedBorderColor = Color(0xFF2F3440)
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // Steering Section
-                SliderRow("Steering Sensitivity", "${(sensitivity * 100).toInt()}%", sensitivity, 0.5f..2.0f) {
-                    sensitivity = it
-                }
-                SliderRow("Physical Tilt Limit (Full Lock)", "±${maxAngle.toInt()}°", maxAngle, 25f..90f) {
-                    maxAngle = it
-                }
-                SliderRow("Visual Wheel Lock", "±${visualWheelLock.toInt()}°", visualWheelLock, 90f..180f) {
-                    visualWheelLock = it
-                }
-                SliderRow("Center Dead Zone", "±${String.format("%.1f", deadZoneDeg)}°", deadZoneDeg, 0.0f..8.0f) {
-                    deadZoneDeg = it
-                }
-                SliderRow("Low-Pass Smoothing", "${smoothingMs.toInt()} ms", smoothingMs, 5f..100f) {
-                    smoothingMs = it
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Steering Curve", color = Color(0xFFCFD8DC), fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CurveChip("Linear", curveType == ResponseCurveType.LINEAR) {
-                            curveType = ResponseCurveType.LINEAR
-                        }
-                        CurveChip("Progressive", curveType == ResponseCurveType.PROGRESSIVE) {
-                            curveType = ResponseCurveType.PROGRESSIVE
-                        }
-                    }
-                }
-
-                // Independent Pedals (Amendment 1.1 Section C)
-                SliderRow("Accelerator Sensitivity", "${(accelSens * 100).toInt()}%", accelSens, 0.5f..1.5f) {
-                    accelSens = it
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Accelerator Curve", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CurveChip("Linear", accelCurve == PedalCurveType.LINEAR) {
-                            accelCurve = PedalCurveType.LINEAR
-                        }
-                        CurveChip("Progressive", accelCurve == PedalCurveType.PROGRESSIVE) {
-                            accelCurve = PedalCurveType.PROGRESSIVE
-                        }
-                    }
-                }
-
-                SliderRow("Brake Sensitivity", "${(brakeSens * 100).toInt()}%", brakeSens, 0.5f..1.5f) {
-                    brakeSens = it
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Brake Curve", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CurveChip("Linear", brakeCurve == PedalCurveType.LINEAR) {
-                            brakeCurve = PedalCurveType.LINEAR
-                        }
-                        CurveChip("Progressive", brakeCurve == PedalCurveType.PROGRESSIVE) {
-                            brakeCurve = PedalCurveType.PROGRESSIVE
-                        }
-                    }
-                }
-
-                // Dashboard Layout & Axis Polarity Options
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Invert Steering Direction", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                    Switch(
-                        checked = invertSteering,
-                        onCheckedChange = { invertSteering = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Show Secondary Vehicle Controls (Turn/PRND/Aux)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                    Switch(
-                        checked = showSecondary,
-                        onCheckedChange = { showSecondary = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
-                    )
-                }
-
-                // Universal DualSense-Inspired Haptics Section
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF111317))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "UNIVERSAL HAPTIC FEEDBACK (ALL GAMES)",
-                            color = if (hapticsEnabled) Color(0xFF00E5FF) else Color(0xFF7D8594),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Switch(
-                            checked = hapticsEnabled,
-                            onCheckedChange = { hapticsEnabled = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                        )
-                    }
-
-                    if (hapticsEnabled) {
-                        SliderRow(
-                            label = "Haptic Intensity",
-                            valueText = "${(hapticIntensity * 100).toInt()}%",
-                            value = hapticIntensity,
-                            range = 0.25f..1.0f
-                        ) {
-                            hapticIntensity = it
-                        }
-
+                    SettingsTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) ApexPalette.AmberGlow.copy(alpha = 0.18f) else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) ApexPalette.AmberGlow else Color.Transparent,
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable { activeTab = tab }
+                                .padding(horizontal = 10.dp)
                         ) {
-                            Text("Steering Detent Tick Interval", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(5f, 10f, 15f, 20f).forEach { interval ->
-                                    CurveChip(
-                                        title = "${interval.toInt()}°",
-                                        selected = kotlin.math.abs(steeringTickInterval - interval) < 0.5f
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = null,
+                                tint = if (selected) ApexPalette.AmberGlow else ApexPalette.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = tab.title,
+                                color = if (selected) Color.White else ApexPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Right Scrollable Pane
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp)
+                ) {
+                    when (activeTab) {
+                        SettingsTab.CONNECTION -> {
+                            SettingsCard("Windows / Mac Companion Pairing") {
+                                Text(
+                                    "Auto-discover Windows PC or Mac companions on Wi-Fi, scan the companion QR code, or enter the host IPv4 manually.",
+                                    color = ApexPalette.TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ActionChipButton(
+                                        label = if (isScanningHosts) "Scanning Wi-Fi..." else "Scan Hosts (:53538)",
+                                        icon = Icons.Rounded.WifiFind,
+                                        accent = ApexPalette.CyanTelemetry,
+                                        onClick = onScanHosts
+                                    )
+                                    ActionChipButton(
+                                        label = "Scan QR Code",
+                                        icon = Icons.Rounded.QrCodeScanner,
+                                        accent = ApexPalette.AmberGlow,
+                                        onClick = onLaunchQrScanner
+                                    )
+                                }
+                                if (discoveredHosts.isNotEmpty()) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.horizontalScroll(rememberScrollState())
                                     ) {
-                                        steeringTickInterval = interval
+                                        discoveredHosts.forEach { host ->
+                                            val chosen = hostInput == host.bestIp
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (chosen) ApexPalette.GreenOk.copy(alpha = 0.2f) else ApexPalette.MatteGridBg)
+                                                    .border(1.dp, if (chosen) ApexPalette.GreenOk else ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        hostInput = host.bestIp
+                                                        portInput = host.udpPort.toString()
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Box(Modifier.size(7.dp).clip(CircleShape).background(ApexPalette.GreenOk))
+                                                Text("${host.platform.uppercase()} • ${host.name} (${host.bestIp})", color = Color.White, fontSize = 10.sp)
+                                            }
+                                        }
                                     }
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = hostInput,
+                                        onValueChange = { hostInput = it },
+                                        label = { Text("Companion IPv4", fontSize = 10.sp) },
+                                        placeholder = { Text("192.168.x.x", fontSize = 10.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(2f)
+                                    )
+                                    OutlinedTextField(
+                                        value = portInput,
+                                        onValueChange = { portInput = it.filter { c -> c.isDigit() } },
+                                        label = { Text("UDP Port", fontSize = 10.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Text(
+                                    "Packets sent: ${telemetry.packetsSent} • Status: ${if (telemetry.isConnected) "Connected" else "Waiting for host"}",
+                                    color = ApexPalette.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("0° Center Notch Tick (8ms)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                            Switch(
-                                checked = centerNotchEnabled,
-                                onCheckedChange = { centerNotchEnabled = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                            )
+                        SettingsTab.STEERING -> {
+                            SettingsCard("Steering Source (Mutually Exclusive)") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    listOf(
+                                        SteeringInputMode.GYRO to "Gyro Tilt (Wheel Locked)",
+                                        SteeringInputMode.TOUCH_WHEEL to "Touch Wheel (Gyro Off)",
+                                        SteeringInputMode.STEER_BUTTONS to "Steer Keys (Gyro Off)"
+                                    ).forEach { (mode, title) ->
+                                        SelectablePill(title, inputMode == mode, modifier = Modifier.weight(1f)) {
+                                            inputMode = mode
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = onCalibrateNow,
+                                        colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.CyanTelemetry.copy(alpha = 0.2f)),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text("Recalibrate Gyro Center", color = ApexPalette.CyanTelemetry, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            SettingsCard("180° ETS2 Adaptive Steering Curve") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    SelectablePill("ETS2 180° Adapt", curveType == ResponseCurveType.ETS2_ADAPT, Modifier.weight(1f)) {
+                                        curveType = ResponseCurveType.ETS2_ADAPT
+                                    }
+                                    SelectablePill("Progressive", curveType == ResponseCurveType.PROGRESSIVE, Modifier.weight(1f)) {
+                                        curveType = ResponseCurveType.PROGRESSIVE
+                                    }
+                                    SelectablePill("Linear 1:1", curveType == ResponseCurveType.LINEAR, Modifier.weight(1f)) {
+                                        curveType = ResponseCurveType.LINEAR
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.weight(1.3f)) {
+                                        SliderSetting("Handheld Lock (±deg -> ${(maxAngle * 2).roundToInt()}° total)", maxAngle, 45f..180f) { maxAngle = it }
+                                        if (curveType == ResponseCurveType.ETS2_ADAPT) {
+                                            SliderSetting(
+                                                "20% Turn Boost -> ${(adaptRatio20 * 100).roundToInt()}% ETS2 Output",
+                                                adaptRatio20,
+                                                0.20f..0.55f
+                                            ) { adaptRatio20 = it }
+                                        }
+                                        SliderSetting("Sensitivity (${String.format("%.2f", sensitivity)}x)", sensitivity, 0.5f..2.0f) { sensitivity = it }
+                                        SliderSetting("Dead-Zone (${String.format("%.1f", deadZoneDeg)}°)", deadZoneDeg, 0f..8f) { deadZoneDeg = it }
+                                        SliderSetting("Filter Smoothing (${smoothingMs.roundToInt()} ms)", smoothingMs, 8f..120f) { smoothingMs = it }
+                                    }
+
+                                    // Live ETS2 Response Curve Visualizer (Shows 20% -> 40% dot clearly)
+                                    Canvas(
+                                        modifier = Modifier
+                                            .weight(0.7f)
+                                            .height(144.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ApexPalette.MatteGridBg)
+                                            .border(1.dp, ApexPalette.BrushedBezel, RoundedCornerShape(10.dp))
+                                            .padding(10.dp)
+                                    ) {
+                                        // Grid & Linear diagonal reference
+                                        drawLine(Color(0xFF2D3340), Offset(0f, size.height), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+                                        val curveSettings = SteeringSettings(
+                                            responseCurve = curveType,
+                                            sensitivity = sensitivity,
+                                            adaptRatioAt20Percent = adaptRatio20,
+                                            speedAdaptiveDamping = false
+                                        )
+                                        val path = Path()
+                                        for (step in 0..40) {
+                                            val x = step / 40f
+                                            val y = SteeringEngine.evaluateCurve(x, curveSettings)
+                                            val px = x * size.width
+                                            val py = (1f - y) * size.height
+                                            if (step == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                        }
+                                        drawPath(path, color = ApexPalette.AmberGlow, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+                                        // Highlight 20% input marker
+                                        val y20 = SteeringEngine.evaluateCurve(0.20f, curveSettings)
+                                        drawCircle(
+                                            color = ApexPalette.CyanTelemetry,
+                                            radius = 4.dp.toPx(),
+                                            center = Offset(0.20f * size.width, (1f - y20) * size.height)
+                                        )
+                                    }
+                                }
+
+                                ToggleSetting("Highway Speed-Adaptive Damping", speedAdaptiveDamping) { speedAdaptiveDamping = it }
+                                ToggleSetting("Auto-Center Touch Wheel on Release", touchSelfCenter) { touchSelfCenter = it }
+                                ToggleSetting("Invert Steering Direction", invertAxis) { invertAxis = it }
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("±Lock Double-Pulse Thud (30-40ms)", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                            Switch(
-                                checked = lockThudEnabled,
-                                onCheckedChange = { lockThudEnabled = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                            )
+                        SettingsTab.PEDALS_HAPTICS -> {
+                            SettingsCard("Pedals & Cockpit Switches") {
+                                ToggleSetting("Show Gear / D-Pad / E-Brake / Aux Controls", secondaryVisible) { secondaryVisible = it }
+                                SliderSetting("Accelerator Sensitivity (${String.format("%.2f", accelSens)}x)", accelSens, 0.5f..1.8f) { accelSens = it }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SelectablePill("Accel Progressive", accelCurve == PedalCurveType.PROGRESSIVE, Modifier.weight(1f)) { accelCurve = PedalCurveType.PROGRESSIVE }
+                                    SelectablePill("Accel Linear", accelCurve == PedalCurveType.LINEAR, Modifier.weight(1f)) { accelCurve = PedalCurveType.LINEAR }
+                                }
+                                SliderSetting("Brake Sensitivity (${String.format("%.2f", brakeSens)}x)", brakeSens, 0.5f..1.8f) { brakeSens = it }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SelectablePill("Brake Progressive", brakeCurve == PedalCurveType.PROGRESSIVE, Modifier.weight(1f)) { brakeCurve = PedalCurveType.PROGRESSIVE }
+                                    SelectablePill("Brake Linear", brakeCurve == PedalCurveType.LINEAR, Modifier.weight(1f)) { brakeCurve = PedalCurveType.LINEAR }
+                                }
+                            }
+                            SettingsCard("Tactile Haptic Feedback") {
+                                ToggleSetting("Master Haptic Vibration", hapticsEnabled) { hapticsEnabled = it }
+                                SliderSetting("Haptic Intensity (${(hapticIntensity * 100).roundToInt()}%)", hapticIntensity, 0.1f..1.0f) { hapticIntensity = it }
+                                SliderSetting("Steering Tick Step (${hapticSteerInterval.roundToInt()}°)", hapticSteerInterval, 5f..25f) { hapticSteerInterval = it }
+                                ToggleSetting("Center Detent Notch", hapticCenterNotch) { hapticCenterNotch = it }
+                                ToggleSetting("Full-Lock Bumper Thud", hapticLockThud) { hapticLockThud = it }
+                                ToggleSetting("Pedal Micro-Rumble", hapticPedals) { hapticPedals = it }
+                                ToggleSetting("Switch & Paddle Detent", hapticControls) { hapticControls = it }
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Gas & Brake Progressive Pedals", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                            Switch(
-                                checked = pedalHapticsEnabled,
-                                onCheckedChange = { pedalHapticsEnabled = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                            )
-                        }
+                        SettingsTab.UPDATES_ETS2 -> {
+                            SettingsCard("OTA App Updates (v$currentAppVersion)") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ActionChipButton(
+                                        label = if (updateState is UpdateState.Checking) "Checking..." else "Check for Update",
+                                        icon = Icons.Rounded.Refresh,
+                                        accent = ApexPalette.CyanTelemetry,
+                                        onClick = onCheckUpdates
+                                    )
+                                    ActionChipButton(
+                                        label = "Replay Setup Wizard",
+                                        icon = Icons.Rounded.AutoFixHigh,
+                                        accent = ApexPalette.AmberGlow,
+                                        onClick = {
+                                            onDismiss()
+                                            onReplayOnboarding()
+                                        }
+                                    )
+                                }
+                                when (updateState) {
+                                    is UpdateState.Available -> {
+                                        Text(
+                                            "New update v${updateState.info.versionName} (${updateState.info.releaseNotes})",
+                                            color = ApexPalette.GreenOk,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Button(
+                                            onClick = onInstallUpdate,
+                                            colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.GreenOk),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text("Download & Install APK", color = ApexPalette.DeepCharcoal, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                        }
+                                    }
+                                    is UpdateState.Downloading -> {
+                                        LinearProgressIndicator(
+                                            progress = { (updateState.progressPct / 100f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                                        )
+                                        Text("Downloading APK ${updateState.progressPct}%", color = ApexPalette.CyanTelemetry, fontSize = 10.sp)
+                                    }
+                                    is UpdateState.ReadyToInstall -> {
+                                        Text("Update v${updateState.versionName} ready!", color = ApexPalette.GreenOk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Button(
+                                            onClick = onInstallUpdate,
+                                            colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.GreenOk),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text("Install Downloaded APK", color = ApexPalette.DeepCharcoal, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                        }
+                                    }
+                                    is UpdateState.UpToDate -> Text("You are running the latest version (v$currentAppVersion).", color = ApexPalette.GreenOk, fontSize = 10.sp)
+                                    is UpdateState.Error -> Text("Update note: ${updateState.message}", color = ApexPalette.AmberGlow, fontSize = 10.sp)
+                                    else -> Unit
+                                }
+                            }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Shifter Clunks & Switch Clicks", color = Color(0xFFCFD8DC), fontSize = 11.sp)
-                            Switch(
-                                checked = controlsHapticsEnabled,
-                                onCheckedChange = { controlsHapticsEnabled = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E5FF))
-                            )
+                            SettingsCard("ETS2 Telemetry Units & Custom Key Setup") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SelectablePill("KM/H • °C • BAR", unitPreferences.speed == SpeedUnit.KMH, Modifier.weight(1f)) {
+                                        onUnitsChanged(unitPreferences.copy(speed = SpeedUnit.KMH, temp = TempUnit.C, pressure = PressureUnit.BAR, mass = MassUnit.KG))
+                                    }
+                                    SelectablePill("MPH • °F • PSI", unitPreferences.speed == SpeedUnit.MPH, Modifier.weight(1f)) {
+                                        onUnitsChanged(unitPreferences.copy(speed = SpeedUnit.MPH, temp = TempUnit.F, pressure = PressureUnit.PSI, mass = MassUnit.LBS))
+                                    }
+                                }
+                                Text(
+                                    "ETS2 Cruise Adjust, Axle Lift, Suspension & Rear/Aux Light shortcuts require the Windows/Mac companion controls.sii check or in-game Secondary keybinds (PgUp/PgDn/Home/End/F4).",
+                                    color = ApexPalette.TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onCalibrateNow,
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("↺ Calibrate Centre", color = Color(0xFF00E676), fontSize = 12.sp)
-                }
-                Button(
-                    onClick = {
-                        val parsedPort = portInput.toIntOrNull()?.coerceIn(1024, 65535) ?: 53535
-                        onSaveAll(
-                            currentSettings.copy(
-                                sensitivity = sensitivity,
-                                maxAngleDegrees = maxAngle,
-                                visualMaxWheelDegrees = visualWheelLock,
-                                deadZoneDegrees = deadZoneDeg,
-                                deadZoneFraction = null,
-                                responseCurve = curveType,
-                                smoothingTimeConstantSeconds = smoothingMs / 1000f,
-                                invertDirection = invertSteering
-                            ),
-                            acceleratorSettings.copy(
-                                sensitivity = accelSens,
-                                responseCurve = accelCurve
-                            ),
-                            brakeSettings.copy(
-                                sensitivity = brakeSens,
-                                responseCurve = brakeCurve
-                            ),
-                            HapticSettings(
-                                enabled = hapticsEnabled,
-                                intensityFraction = hapticIntensity,
-                                steeringTickIntervalDegrees = steeringTickInterval,
-                                steeringCenterNotchEnabled = centerNotchEnabled,
-                                steeringLockThudEnabled = lockThudEnabled,
-                                pedalHapticsEnabled = pedalHapticsEnabled,
-                                controlsHapticsEnabled = controlsHapticsEnabled
-                            ),
-                            showSecondary,
-                            hostInput.trim().ifEmpty { telemetry.targetHost },
-                            parsedPort
-                        )
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1.3f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text("Save & Apply", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun SliderRow(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, color = Color(0xFFCFD8DC), fontSize = 11.sp)
-            Text(valueText, color = Color(0xFF00E5FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ApexPalette.MatteGridBg)
+            .border(1.dp, ApexPalette.BrushedBezel, RoundedCornerShape(10.dp))
+            .padding(12.dp)
+    ) {
+        Text(title, color = ApexPalette.AmberGlow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        content()
+    }
+}
+
+@Composable
+private fun SelectablePill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) ApexPalette.AmberGlow.copy(alpha = 0.22f) else ApexPalette.SlateSurface)
+            .border(1.dp, if (selected) ApexPalette.AmberGlow else ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp)
+    ) {
+        Text(label, color = if (selected) ApexPalette.AmberGlow else ApexPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ActionChipButton(label: String, icon: ImageVector, accent: Color, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(accent.copy(alpha = 0.16f))
+            .border(1.dp, accent, RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+        Text(label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SliderSetting(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onValueChange: (Float) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = ApexPalette.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         Slider(
-            value = value,
-            onValueChange = onChange,
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF00E5FF),
-                activeTrackColor = Color(0xFF00B0FF),
-                inactiveTrackColor = Color(0xFF282D37)
-            )
+                thumbColor = ApexPalette.AmberGlow,
+                activeTrackColor = ApexPalette.AmberGlow,
+                inactiveTrackColor = ApexPalette.BrushedBezel
+            ),
+            modifier = Modifier.height(26.dp)
         )
     }
 }
 
 @Composable
-private fun CurveChip(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) Color(0xFF00E5FF) else Color(0xFF252A33)
-        ),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(6.dp),
-        modifier = Modifier.height(28.dp)
+private fun ToggleSetting(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = title,
-            color = if (selected) Color.Black else Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Text(label, color = ApexPalette.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

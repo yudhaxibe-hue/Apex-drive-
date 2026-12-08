@@ -24,6 +24,7 @@
       </StackPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
         <CheckBox x:Name="ChkSimulator" Content="Fake-ETS2 Simulator" Foreground="#F0F4F8" VerticalAlignment="Center" Margin="0,0,12,0" Checked="ChkSimulator_Changed" Unchecked="ChkSimulator_Changed"/>
+        <Button x:Name="BtnVerifyControls" Content="VERIFY / FIX ETS2 KEYS" Background="#1D2A38" BorderBrush="#00E5FF" Foreground="#00E5FF" FontWeight="Bold" Padding="10,4" Margin="0,0,8,0" Click="BtnVerifyControls_Click"/>
         <Button x:Name="BtnReleaseAll" Content="RELEASE ALL KEYS" Background="#8B1E2B" BorderBrush="#FF334B" FontWeight="Bold" Margin="0,0,8,0" Click="BtnReleaseAll_Click"/>
         <Button x:Name="BtnEmergency" Content="EMERGENCY STOP" Background="#252B37" Click="BtnEmergency_Click"/>
       </StackPanel>
@@ -80,7 +81,7 @@
 
     <!-- Footer -->
     <DockPanel Grid.Row="3" Margin="0,10,0,0">
-      <TextBlock Text="UDP :53535 (APEX) • WS :53536 (APEX) • WS :53537 (ETS2 Telemetry + Button Box) • HTTP :5173" FontSize="11" Foreground="#7E8B9B" VerticalAlignment="Center"/>
+      <TextBlock Text="UDP :53535 (APEX) • DISCOVERY :53538 • WS :53536 • ETS2 :53537 • HTTP :5173" FontSize="11" Foreground="#7E8B9B" VerticalAlignment="Center"/>
       <Button DockPanel.Dock="Right" Content="Reset Session" Click="BtnResetSession_Click"/>
     </DockPanel>
   </Grid>

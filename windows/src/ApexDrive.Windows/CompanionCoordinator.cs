@@ -45,6 +45,7 @@ public sealed class CompanionCoordinator : IDisposable
     private readonly FakeEts2Simulator _simulator = new();
     private readonly DeltaTelemetryEncoder _deltaEncoder = new(snapshotIntervalFrames: 30);
     private readonly UdpApexReceiver _udp = new(53535);
+    private readonly UdpDiscoveryResponder _discovery;
     private readonly WebSocketServerHost _wsHost;
 
     private readonly Timer _telemetryTimer;
@@ -82,6 +83,7 @@ public sealed class CompanionCoordinator : IDisposable
 
         string webDist = ResolveWebDistPath();
         _wsHost = new WebSocketServerHost(webDist);
+        _discovery = new UdpDiscoveryResponder(DiscoverLocalLanAddresses);
 
         _udp.PacketReceived += OnUdpDrivingPacket;
         _wsHost.BinaryDrivingMessageReceived += OnWsDrivingPacket;
@@ -109,8 +111,9 @@ public sealed class CompanionCoordinator : IDisposable
     {
         _renCloudReader.Start();
         _udp.Start();
+        _discovery.Start();
         _wsHost.Start();
-        LogAdded?.Invoke($"Listening UDP :53535, WS :53536 (APEX), WS :53537 (Telemetry/ButtonBox), HTTP :5173");
+        LogAdded?.Invoke($"Listening UDP :53535, Discovery :53538, WS :53536 (APEX), WS :53537 (Telemetry/ButtonBox), HTTP :5173");
         LogAdded?.Invoke($"Analog adapter: {_analogAdapter.DisplayName} — {_analogAdapter.StatusDetail}");
     }
 
@@ -222,6 +225,14 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
+        // Emergency key release MUST bypass foreground focus & UIPI checks so held keys can never remain stuck
+        if (evt.Type == "release_all")
+        {
+            _buttonBox.ReleaseAllHeld("Client requested release_all");
+            _ = reply(ButtonBoxProtocol.SerializeAck(evt.SessionId, evt.Sequence, evt.ButtonId, "ok", "Released all held keys"));
+            return;
+        }
+
         if (_isEmergencyDisabled)
         {
             _ = reply(ButtonBoxProtocol.SerializeAck(evt.SessionId, evt.Sequence, evt.ButtonId, "blocked", "Emergency disabled"));
@@ -321,11 +332,50 @@ public sealed class CompanionCoordinator : IDisposable
         return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
     }
 
+    public string VerifyAndAutoBindControlsSii()
+    {
+        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var roots = new[]
+        {
+            Path.Combine(docs, "Euro Truck Simulator 2", "profiles"),
+            Path.Combine(docs, "American Truck Simulator", "profiles")
+        };
+        var files = roots
+            .Where(Directory.Exists)
+            .SelectMany(r => Directory.GetFiles(r, "controls.sii", SearchOption.AllDirectories))
+            .ToList();
+
+        if (files.Count == 0)
+        {
+            return "No ETS2/ATS controls.sii profiles found under Documents.";
+        }
+
+        int totalMatched = 0, totalFixed = 0, totalMismatch = 0;
+        foreach (string file in files)
+        {
+            string raw = File.ReadAllText(file);
+            var (patched, updated) = ControlsSiiVerifier.AutoBindUnboundActions(raw, _keymap);
+            if (updated > 0)
+            {
+                File.Copy(file, file + ".apexdrive.bak", overwrite: true);
+                File.WriteAllText(file, patched);
+                totalFixed += updated;
+                raw = patched;
+            }
+            var report = ControlsSiiVerifier.Verify(raw, _keymap);
+            totalMatched += report.MatchedCount;
+            totalMismatch += report.MismatchCount + report.MissingMixCount;
+        }
+        LogAdded?.Invoke($"ETS2 controls.sii checked across {files.Count} profile(s): {totalMatched} matched, {totalFixed} unbound fixed, {totalMismatch} mismatched.");
+        return $"Checked {files.Count} profile(s)\nMatched keys: {totalMatched}\nAuto-bound empty slots: {totalFixed}\nMismatched/missing: {totalMismatch}";
+    }
+
     public void Dispose()
     {
         _telemetryTimer.Dispose();
         _foregroundTimer.Dispose();
         _udp.Dispose();
+        _discovery.Dispose();
         _wsHost.Dispose();
         _renCloudReader.Dispose();
         _funbitRelay.Dispose();

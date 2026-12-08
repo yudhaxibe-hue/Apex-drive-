@@ -1,12 +1,15 @@
 package com.apexdrive
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,72 +17,102 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.apexdrive.core.haptics.AndroidHapticFeedbackManager
 import com.apexdrive.core.haptics.HapticSettings
-import com.apexdrive.core.haptics.TactileControlType
 import com.apexdrive.core.model.*
 import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SteeringEngine
+import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
 import com.apexdrive.core.transport.Ets2TelemetryClient
+import com.apexdrive.core.transport.HostDiscoveryClient
 import com.apexdrive.core.transport.UdpSender
+import com.apexdrive.core.ui.ApexDriveTheme
+import com.apexdrive.core.update.AppUpdateManager
+import com.apexdrive.core.update.UpdateState
 import com.apexdrive.feature.ets2.ApexDriveShellScreen
+import com.apexdrive.feature.onboarding.OnboardingOverlay
 import com.apexdrive.feature.settings.SteeringSettingsScreen
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 class MainActivity : ComponentActivity(), SensorEventListener {
 
     private lateinit var sensorManager: SensorManager
-    private lateinit var hapticManager: AndroidHapticFeedbackManager
     private var rotationSensor: Sensor? = null
+
     private val steeringEngine = SteeringEngine()
     private lateinit var udpSender: UdpSender
     private lateinit var ets2Client: Ets2TelemetryClient
     private lateinit var dashLayoutStore: ApexDashLayoutStore
+    private lateinit var hapticManager: AndroidHapticFeedbackManager
+    private lateinit var hostDiscovery: HostDiscoveryClient
+    private lateinit var updateManager: AppUpdateManager
 
-    // Live sensor & cockpit UI states observed by Compose
     private val rawOrientationState = mutableStateOf(Quaternion.IDENTITY)
-    private val isSettingsOpenState = mutableStateOf(false)
     private val acceleratorSettingsState = mutableStateOf(PedalSettings())
     private val brakeSettingsState = mutableStateOf(PedalSettings())
     private val hapticSettingsState = mutableStateOf(HapticSettings())
     private val showSecondaryControlsState = mutableStateOf(true)
+    private val unitPreferencesState = mutableStateOf(UnitPreferences())
     private val lifecyclePauseTokenState = mutableIntStateOf(0)
+    private val externalCalibrationTickState = mutableIntStateOf(0)
+    private val showOnboardingState = mutableStateOf(false)
+    private val currentHostState = mutableStateOf("")
 
-    private var lastTransmittedState: ControllerState = ControllerState.neutral()
-    private var lastSecondaryState: SecondaryControlsState = SecondaryControlsState()
-    private var lastSensorUiPushMs: Long = 0L
+    private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@registerForActivityResult
+        val parsed = HostDiscoveryClient.parsePairUri(raw) ?: return@registerForActivityResult
+        applyHostConnection(parsed.bestIp, parsed.udpPort)
+        showOnboardingState.value = false
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         configureFullscreenEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // Restore persisted user sensitivity/deadzone/haptic/host preferences cleanly
         val prefs = getSharedPreferences("apexdrive_prefs", Context.MODE_PRIVATE)
-        val initialHost = prefs.getString("target_host", "10.167.84.208") ?: "10.167.84.208"
+        val initialHost = (prefs.getString("target_host", "") ?: "").let { saved ->
+            if (saved == "10.167.84.208") "" else saved
+        }
         val initialPort = prefs.getInt("target_port", 53535).coerceIn(1024, 65535)
+        currentHostState.value = initialHost
+
         udpSender = UdpSender(initialHost, initialPort)
         ets2Client = Ets2TelemetryClient(initialHost, 53537) { udpSender.getSessionId() }
         dashLayoutStore = ApexDashLayoutStore(this)
+        hostDiscovery = HostDiscoveryClient(this)
+        updateManager = AppUpdateManager(this)
+
+        val savedMode = prefs.getString("steer_input_mode", SteeringInputMode.GYRO.name)
+            ?.let { runCatching { SteeringInputMode.valueOf(it) }.getOrNull() }
+            ?: SteeringInputMode.GYRO
+
+        val savedCurve = when (prefs.getString("steer_curve", "ETS2_ADAPT")) {
+            "LINEAR" -> ResponseCurveType.LINEAR
+            "PROGRESSIVE" -> ResponseCurveType.PROGRESSIVE
+            else -> ResponseCurveType.ETS2_ADAPT
+        }
 
         steeringEngine.settings = SteeringSettings(
-            maxAngleDegrees = prefs.getFloat("steer_max_angle", 45.0f),
+            inputMode = savedMode,
+            maxAngleDegrees = prefs.getFloat("steer_max_angle", 90.0f),
             visualMaxWheelDegrees = prefs.getFloat("steer_visual_max", 135.0f),
             deadZoneDegrees = prefs.getFloat("steer_deadzone_deg", 2.0f),
             deadZoneFraction = null,
             sensitivity = prefs.getFloat("steer_sensitivity", 1.0f),
-            responseCurve = if (prefs.getString("steer_curve", "PROGRESSIVE") == "LINEAR") {
-                ResponseCurveType.LINEAR
-            } else {
-                ResponseCurveType.PROGRESSIVE
-            },
+            responseCurve = savedCurve,
+            adaptRatioAt20Percent = prefs.getFloat("steer_adapt_20", 0.40f),
+            speedAdaptiveDamping = prefs.getBoolean("steer_speed_damping", true),
+            touchSelfCenterOnRelease = prefs.getBoolean("steer_touch_self_center", true),
             smoothingTimeConstantSeconds = prefs.getFloat("steer_smoothing_sec", 0.035f),
             invertDirection = prefs.getBoolean("steer_invert", false)
         )
+
         acceleratorSettingsState.value = PedalSettings(
             sensitivity = prefs.getFloat("accel_sens", 1.0f),
             responseCurve = if (prefs.getString("accel_curve", "PROGRESSIVE") == "LINEAR") {
@@ -106,134 +139,292 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             controlsHapticsEnabled = prefs.getBoolean("haptic_controls", true)
         )
         showSecondaryControlsState.value = prefs.getBoolean("show_secondary", true)
+        showOnboardingState.value = !prefs.getBoolean("onboarding_done_v2", false)
+
+        if (prefs.getBoolean("units_imperial", false)) {
+            unitPreferencesState.value = UnitPreferences(
+                speed = SpeedUnit.MPH,
+                temp = TempUnit.F,
+                pressure = PressureUnit.PSI,
+                mass = MassUnit.LBS
+            )
+        }
 
         hapticManager = AndroidHapticFeedbackManager(this, hapticSettingsState.value)
 
-        // Initialize Android SensorManager (prefer QTI Game Rotation Vector Type 15 on Honor 200)
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
-        setContent {
-            val rawOrientation by remember { rawOrientationState }
-            var isSettingsOpen by remember { isSettingsOpenState }
-            val telemetry by udpSender.telemetry.collectAsState()
-            var steeringSettingsState by remember { mutableStateOf(steeringEngine.settings) }
-            var accelSettings by remember { acceleratorSettingsState }
-            var brakeSettings by remember { brakeSettingsState }
-            var hapticSettings by remember { hapticSettingsState }
-            var showSecondary by remember { showSecondaryControlsState }
-            val pauseToken by remember { lifecyclePauseTokenState }
-            var settingsCalTick by remember { mutableIntStateOf(0) }
+        handlePairIntent(intent)
 
-            ApexDriveShellScreen(
-                steeringEngine = steeringEngine,
-                currentRawOrientation = rawOrientation,
-                isConnectedToPc = telemetry.isConnected,
-                targetHost = telemetry.targetHost,
-                latencyMs = telemetry.rttMs,
-                steeringSettings = steeringSettingsState,
-                acceleratorSettings = accelSettings,
-                brakeSettings = brakeSettings,
-                showSecondaryControls = showSecondary,
-                lifecyclePauseToken = pauseToken,
-                externalCalibrationTick = settingsCalTick,
-                hapticController = hapticManager,
-                ets2Client = ets2Client,
-                layoutStore = dashLayoutStore,
-                onStateUpdated = { state, secondary ->
-                    lastTransmittedState = state
-                    lastSecondaryState = secondary
-                    udpSender.sendState(state, secondary)
-                },
-                onOpenSettings = { isSettingsOpen = true },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (isSettingsOpen) {
-                SteeringSettingsScreen(
-                    currentSettings = steeringSettingsState,
-                    acceleratorSettings = accelSettings,
-                    brakeSettings = brakeSettings,
-                    hapticSettings = hapticSettings,
-                    showSecondaryControls = showSecondary,
-                    telemetry = telemetry,
-                    onCalibrateNow = {
-                        steeringEngine.calibrate(rawOrientation)
-                        hapticManager.resetOnCalibration()
-                        hapticManager.triggerTactileControl(TactileControlType.CALIBRATE)
-                        settingsCalTick += 1
-                    },
-                    onSaveAll = { updatedSteering, updatedAccel, updatedBrake, updatedHaptics, updatedShowSec, targetHost, targetPort ->
-                        steeringEngine.settings = updatedSteering
-                        steeringSettingsState = updatedSteering
-                        accelSettings = updatedAccel
-                        brakeSettings = updatedBrake
-                        hapticSettings = updatedHaptics
-                        hapticManager.updateSettings(updatedHaptics)
-                        showSecondary = updatedShowSec
-
-                        prefs.edit()
-                            .putString("target_host", targetHost)
-                            .putInt("target_port", targetPort)
-                            .putFloat("steer_max_angle", updatedSteering.maxAngleDegrees)
-                            .putFloat("steer_visual_max", updatedSteering.visualMaxWheelDegrees)
-                            .putFloat("steer_deadzone_deg", updatedSteering.effectiveDeadZoneDegrees())
-                            .putFloat("steer_sensitivity", updatedSteering.sensitivity)
-                            .putString("steer_curve", updatedSteering.responseCurve.name)
-                            .putFloat("steer_smoothing_sec", updatedSteering.smoothingTimeConstantSeconds)
-                            .putBoolean("steer_invert", updatedSteering.invertDirection)
-                            .putFloat("accel_sens", updatedAccel.sensitivity)
-                            .putString("accel_curve", updatedAccel.responseCurve.name)
-                            .putFloat("brake_sens", updatedBrake.sensitivity)
-                            .putString("brake_curve", updatedBrake.responseCurve.name)
-                            .putBoolean("haptic_enabled", updatedHaptics.enabled)
-                            .putFloat("haptic_intensity", updatedHaptics.intensityFraction)
-                            .putFloat("haptic_steer_interval", updatedHaptics.steeringTickIntervalDegrees)
-                            .putBoolean("haptic_center_notch", updatedHaptics.steeringCenterNotchEnabled)
-                            .putBoolean("haptic_lock_thud", updatedHaptics.steeringLockThudEnabled)
-                            .putBoolean("haptic_pedals", updatedHaptics.pedalHapticsEnabled)
-                            .putBoolean("haptic_controls", updatedHaptics.controlsHapticsEnabled)
-                            .putBoolean("show_secondary", updatedShowSec)
-                            .apply()
-
-                        if (targetHost != udpSender.getTargetHost() || targetPort != udpSender.getTargetPort()) {
-                            udpSender.reconnect(targetHost, targetPort)
-                            ets2Client.setHost(targetHost)
-                        }
-                    },
-                    onDismiss = { isSettingsOpen = false }
-                )
+        if (currentHostState.value.isBlank()) {
+            hostDiscovery.scanNow(timeoutMs = 2000L) { single ->
+                applyHostConnection(single.bestIp, single.udpPort)
             }
         }
+        updateManager.checkForUpdates(silentIfUpToDate = true)
+
+        setContent {
+            ApexDriveTheme {
+                val rawOrientation by remember { rawOrientationState }
+                var settingsVisible by remember { mutableStateOf(false) }
+                val telemetry by udpSender.telemetry.collectAsState()
+                val discoveredHosts by hostDiscovery.hosts.collectAsState()
+                val isScanningHosts by hostDiscovery.isScanning.collectAsState()
+                val updateState by updateManager.state.collectAsState()
+                val accelSettings by remember { acceleratorSettingsState }
+                val brakeSettings by remember { brakeSettingsState }
+                val hapticSettings by remember { hapticSettingsState }
+                val showSecondary by remember { showSecondaryControlsState }
+                val units by remember { unitPreferencesState }
+                val pauseToken by remember { lifecyclePauseTokenState }
+                val extCalTick by remember { externalCalibrationTickState }
+                val onboardingVisible by remember { showOnboardingState }
+
+                var latestControllerState by remember { mutableStateOf(ControllerState.neutral()) }
+                var latestSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
+                var activeSteeringSettings by remember { mutableStateOf(steeringEngine.settings) }
+
+                // Continuous 60 Hz UDP telemetry transmission
+                LaunchedEffect(Unit) {
+                    while (isActive) {
+                        udpSender.sendState(latestControllerState, latestSecondaryState)
+                        delay(16L)
+                    }
+                }
+
+                // Trigger Android package installer when ReadyToInstall arrives
+                LaunchedEffect(updateState) {
+                    val ready = updateState as? UpdateState.ReadyToInstall ?: return@LaunchedEffect
+                    updateManager.launchInstallerIntent(ready.apkFile)
+                }
+
+                ApexDriveShellScreen(
+                    steeringEngine = steeringEngine,
+                    currentRawOrientation = rawOrientation,
+                    isConnectedToPc = telemetry.isConnected,
+                    targetHost = telemetry.targetHost,
+                    latencyMs = telemetry.rttMs,
+                    steeringSettings = activeSteeringSettings,
+                    acceleratorSettings = accelSettings,
+                    brakeSettings = brakeSettings,
+                    showSecondaryControls = showSecondary,
+                    lifecyclePauseToken = pauseToken,
+                    externalCalibrationTick = extCalTick,
+                    hapticController = hapticManager,
+                    ets2Client = ets2Client,
+                    layoutStore = dashLayoutStore,
+                    unitPreferences = units,
+                    onUnitsChanged = { nextUnits ->
+                        unitPreferencesState.value = nextUnits
+                        prefs.edit().putBoolean("units_imperial", nextUnits.speed == SpeedUnit.MPH).apply()
+                    },
+                    onQuickCalibrate = {
+                        steeringEngine.calibrate(rawOrientation)
+                        hapticManager.resetOnCalibration()
+                        externalCalibrationTickState.intValue += 1
+                    },
+                    onInputModeSelected = { nextMode ->
+                        val updated = activeSteeringSettings.copy(inputMode = nextMode)
+                        activeSteeringSettings = updated
+                        steeringEngine.settings = updated
+                        prefs.edit().putString("steer_input_mode", nextMode.name).apply()
+                    },
+                    onStateUpdated = { state, secondary ->
+                        latestControllerState = state
+                        latestSecondaryState = secondary
+                        udpSender.sendState(state, secondary)
+                    },
+                    onOpenSettings = {
+                        hostDiscovery.scanNow(timeoutMs = 1800L)
+                        settingsVisible = true
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (settingsVisible) {
+                    SteeringSettingsScreen(
+                        currentSettings = activeSteeringSettings,
+                        acceleratorSettings = accelSettings,
+                        brakeSettings = brakeSettings,
+                        hapticSettings = hapticSettings,
+                        showSecondaryControls = showSecondary,
+                        telemetry = telemetry,
+                        discoveredHosts = discoveredHosts,
+                        isScanningHosts = isScanningHosts,
+                        updateState = updateState,
+                        currentAppVersion = BuildConfig.VERSION_NAME,
+                        unitPreferences = units,
+                        onUnitsChanged = { nextUnits ->
+                            unitPreferencesState.value = nextUnits
+                            prefs.edit().putBoolean("units_imperial", nextUnits.speed == SpeedUnit.MPH).apply()
+                        },
+                        onScanHosts = { hostDiscovery.scanNow(timeoutMs = 2200L) },
+                        onLaunchQrScanner = { launchQrScanner() },
+                        onCheckUpdates = { updateManager.checkForUpdates(silentIfUpToDate = false) },
+                        onInstallUpdate = {
+                            when (val st = updateState) {
+                                is UpdateState.Available -> updateManager.downloadAndPrepare(st.info) {
+                                    neutralizeInputs()
+                                }
+                                is UpdateState.ReadyToInstall -> {
+                                    neutralizeInputs()
+                                    updateManager.launchInstallerIntent(st.apkFile)
+                                }
+                                else -> Unit
+                            }
+                        },
+                        onReplayOnboarding = { showOnboardingState.value = true },
+                        onCalibrateNow = {
+                            steeringEngine.calibrate(rawOrientation)
+                            hapticManager.resetOnCalibration()
+                            externalCalibrationTickState.intValue += 1
+                        },
+                        onSaveAll = { newSteer, newAccel, newBrake, newHaptic, newShowSecondary, targetHost, targetPort ->
+                            activeSteeringSettings = newSteer
+                            steeringEngine.settings = newSteer
+                            acceleratorSettingsState.value = newAccel
+                            brakeSettingsState.value = newBrake
+                            hapticSettingsState.value = newHaptic
+                            hapticManager.updateSettings(newHaptic)
+                            showSecondaryControlsState.value = newShowSecondary
+
+                            prefs.edit()
+                                .putString("steer_input_mode", newSteer.inputMode.name)
+                                .putFloat("steer_max_angle", newSteer.maxAngleDegrees)
+                                .putFloat("steer_visual_max", newSteer.visualMaxWheelDegrees)
+                                .putFloat("steer_deadzone_deg", newSteer.deadZoneDegrees)
+                                .putFloat("steer_sensitivity", newSteer.sensitivity)
+                                .putString("steer_curve", newSteer.responseCurve.name)
+                                .putFloat("steer_adapt_20", newSteer.adaptRatioAt20Percent)
+                                .putBoolean("steer_speed_damping", newSteer.speedAdaptiveDamping)
+                                .putBoolean("steer_touch_self_center", newSteer.touchSelfCenterOnRelease)
+                                .putFloat("steer_smoothing_sec", newSteer.smoothingTimeConstantSeconds)
+                                .putBoolean("steer_invert", newSteer.invertDirection)
+                                .putFloat("accel_sens", newAccel.sensitivity)
+                                .putString("accel_curve", newAccel.responseCurve.name)
+                                .putFloat("brake_sens", newBrake.sensitivity)
+                                .putString("brake_curve", newBrake.responseCurve.name)
+                                .putBoolean("haptic_enabled", newHaptic.enabled)
+                                .putFloat("haptic_intensity", newHaptic.intensityFraction)
+                                .putFloat("haptic_steer_interval", newHaptic.steeringTickIntervalDegrees)
+                                .putBoolean("haptic_center_notch", newHaptic.steeringCenterNotchEnabled)
+                                .putBoolean("haptic_lock_thud", newHaptic.steeringLockThudEnabled)
+                                .putBoolean("haptic_pedals", newHaptic.pedalHapticsEnabled)
+                                .putBoolean("haptic_controls", newHaptic.controlsHapticsEnabled)
+                                .putBoolean("show_secondary", newShowSecondary)
+                                .apply()
+
+                            if (targetHost != udpSender.getTargetHost() || targetPort != udpSender.getTargetPort()) {
+                                applyHostConnection(targetHost, targetPort)
+                            }
+                        },
+                        onDismiss = { settingsVisible = false }
+                    )
+                }
+
+                if (onboardingVisible) {
+                    OnboardingOverlay(
+                        initialHost = telemetry.targetHost,
+                        discoveredHosts = discoveredHosts,
+                        isScanning = isScanningHosts,
+                        steeringSettings = activeSteeringSettings,
+                        onScanNetwork = { hostDiscovery.scanNow(timeoutMs = 2200L) },
+                        onLaunchQrScanner = { launchQrScanner() },
+                        onSelectHostAndSave = { host, port, steer ->
+                            activeSteeringSettings = steer
+                            steeringEngine.settings = steer
+                            prefs.edit()
+                                .putString("steer_input_mode", steer.inputMode.name)
+                                .putFloat("steer_max_angle", steer.maxAngleDegrees)
+                                .putString("steer_curve", steer.responseCurve.name)
+                                .putFloat("steer_adapt_20", steer.adaptRatioAt20Percent)
+                                .putBoolean("onboarding_done_v2", true)
+                                .apply()
+                            if (host.isNotBlank()) applyHostConnection(host, port)
+                        },
+                        onCalibrateCenter = {
+                            steeringEngine.calibrate(rawOrientation)
+                            hapticManager.resetOnCalibration()
+                            externalCalibrationTickState.intValue += 1
+                        },
+                        onDismiss = {
+                            prefs.edit().putBoolean("onboarding_done_v2", true).apply()
+                            showOnboardingState.value = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePairIntent(intent)
+    }
+
+    private fun handlePairIntent(intent: Intent?) {
+        val uriStr = intent?.dataString ?: return
+        val parsed = HostDiscoveryClient.parsePairUri(uriStr) ?: return
+        applyHostConnection(parsed.bestIp, parsed.udpPort)
+        getSharedPreferences("apexdrive_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("onboarding_done_v2", true).apply()
+        showOnboardingState.value = false
+    }
+
+    private fun applyHostConnection(host: String, udpPort: Int) {
+        val clean = host.trim()
+        currentHostState.value = clean
+        getSharedPreferences("apexdrive_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("target_host", clean)
+            .putInt("target_port", udpPort.coerceIn(1024, 65535))
+            .apply()
+        udpSender.reconnect(clean, udpPort)
+        ets2Client.setHost(clean)
+    }
+
+    private fun launchQrScanner() {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("Scan Windows or Mac Companion QR Code")
+            setBeepEnabled(false)
+            setOrientationLocked(false)
+        }
+        qrLauncher.launch(options)
     }
 
     private fun configureFullscreenEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                )
         }
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            configureFullscreenEdgeToEdge()
-        }
+        if (hasFocus) configureFullscreenEdgeToEdge()
     }
 
     override fun onResume() {
         super.onResume()
         configureFullscreenEdgeToEdge()
         rotationSensor?.let {
-            // Register at GAME delay (up to 200 Hz on Honor 200 hardware)
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
     }
@@ -251,37 +442,28 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        hapticManager.release()
+        hostDiscovery.close()
+        updateManager.close()
         ets2Client.close()
         udpSender.close()
+        hapticManager.release()
     }
 
     private fun neutralizeInputs() {
         lifecyclePauseTokenState.intValue += 1
         hapticManager.pauseAndCancel()
-        val neutralSecondary = ControllerStateMachine.reduce(lastSecondaryState, ControllerAction.LifecyclePause)
-        lastSecondaryState = neutralSecondary
-        val neutral = ControllerState.neutral()
-        lastTransmittedState = neutral
+        val neutral = ControllerState.neutral().copy(calibrationValid = steeringEngine.isCalibrated)
+        val neutralSecondary = SecondaryControlsState()
         udpSender.sendState(neutral, neutralSecondary)
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || event.values == null) return
-        if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR ||
-            event.sensor.type == Sensor.TYPE_ROTATION_VECTOR
+        if (event?.sensor?.type == Sensor.TYPE_GAME_ROTATION_VECTOR ||
+            event?.sensor?.type == Sensor.TYPE_ROTATION_VECTOR
         ) {
-            val nowMs = android.os.SystemClock.elapsedRealtime()
-            if ((nowMs - lastSensorUiPushMs) < 15L) {
-                return
-            }
-            lastSensorUiPushMs = nowMs
-            val q = Quaternion.fromAndroidRotationVector(event.values)
-            rawOrientationState.value = q
+            rawOrientationState.value = Quaternion.fromAndroidRotationVector(event.values)
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-        // No-op for orientation vector
-    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 }

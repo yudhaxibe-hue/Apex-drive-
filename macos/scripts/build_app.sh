@@ -50,6 +50,7 @@ if [[ -f "$LOGO_PNG" ]] && command -v iconutil >/dev/null 2>&1; then
     ICON_PLIST_ENTRY=$'    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>'
 fi
 
+APP_VERSION="${APEXDRIVE_VERSION:-2.0.0}"
 cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,9 +71,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>20000</string>
 $ICON_PLIST_ENTRY
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
@@ -106,7 +107,7 @@ if command -v pkgbuild >/dev/null 2>&1; then
       --component "$APP_BUNDLE" \
       --install-location "/Applications" \
       --identifier "com.apexdrive.Desktop.pkg" \
-      --version "1.0.0" \
+      --version "${APP_VERSION}" \
       "$PKG_PATH" >/dev/null
 fi
 

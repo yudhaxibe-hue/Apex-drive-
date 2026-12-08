@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 data class ConnectionTelemetry(
-    val targetHost: String = "10.167.84.208",
+    val targetHost: String = "",
     val targetPort: Int = 53535,
     val isConnected: Boolean = false,
     val rttMs: Int = 0,
@@ -27,7 +27,7 @@ data class ConnectionTelemetry(
 )
 
 class UdpSender(
-    initialHost: String = "10.167.84.208", // Mac companion Wi-Fi IP
+    initialHost: String = "",
     initialPort: Int = 53535
 ) {
     private val sendDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -71,6 +71,9 @@ class UdpSender(
         scope.launch {
             try {
                 socket?.close()
+                socket = null
+                targetAddress = null
+                if (cleanHost.isEmpty()) return@launch
                 val newSocket = DatagramSocket()
                 newSocket.soTimeout = 500
                 socket = newSocket

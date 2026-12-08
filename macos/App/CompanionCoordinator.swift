@@ -47,7 +47,7 @@ public struct LiveControllerSnapshot: Equatable, Sendable {
 }
 
 @MainActor
-public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, WebSocketReceiverDelegate, SessionManagerDelegate {
+public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, WebSocketReceiverDelegate, SessionManagerDelegate, TelemetryButtonBoxDelegate {
     @Published public private(set) var isListening: Bool = false
     @Published public private(set) var isPhoneConnected: Bool = false
     @Published public private(set) var phoneIpAddress: String = "Not connected"
@@ -67,6 +67,9 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     @Published public private(set) var logs: [DiagnosticLogEntry] = []
     @Published public private(set) var localIpAddresses: [String] = []
     @Published public private(set) var heldKeySummary: String = "Idle"
+    @Published public var useSimulatorTelemetry: Bool = false {
+        didSet { telemetryServer.useSimulatorTelemetry = useSimulatorTelemetry }
+    }
     @Published public var manualProfileOverrideId: String? {
         didSet {
             router.manualProfileOverrideId = manualProfileOverrideId
@@ -78,6 +81,8 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     public let wsPort: UInt16 = 53536
     private let receiver: UdpReceiver
     private let wsReceiver: WebSocketReceiver
+    private let discoveryResponder: UdpDiscoveryResponder
+    private let telemetryServer: TelemetryButtonBoxServer
     private let sessionManager: SessionManager
     private let foregroundDetector: WorkspaceForegroundAppDetector
     private let profileStore: ProfileStore
@@ -93,6 +98,10 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     public init() {
         self.receiver = UdpReceiver(port: 53535)
         self.wsReceiver = WebSocketReceiver(port: 53536)
+        self.telemetryServer = TelemetryButtonBoxServer(port: 53537)
+        self.discoveryResponder = UdpDiscoveryResponder(discoveryPort: 53538) {
+            Self.discoverLocalIPv4Addresses().compactMap { $0.components(separatedBy: ": ").last }
+        }
         self.sessionManager = SessionManager(watchdogTimeoutSeconds: 0.200)
         self.foregroundDetector = WorkspaceForegroundAppDetector()
         self.profileStore = ProfileStore()
@@ -110,6 +119,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
 
         self.receiver.delegate = self
         self.wsReceiver.delegate = self
+        self.telemetryServer.delegate = self
         self.sessionManager.delegate = self
 
         self.foregroundApp = foregroundDetector.currentApp
@@ -144,8 +154,10 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
             sessionManager.start()
             try receiver.start()
             try? wsReceiver.start()
+            try? telemetryServer.start()
+            discoveryResponder.start()
             isListening = true
-            diagnostics.record(category: "Transport", message: "UDP (:53535) & WebSocket (:53536) receivers listening")
+            diagnostics.record(category: "Transport", message: "UDP :53535, Discovery :53538, WS :53536, Telemetry/Buttons :53537 listening")
             logs = diagnostics.snapshot()
         } catch {
             isListening = false
@@ -157,6 +169,8 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     public func stopReceiver() {
         receiver.stop()
         wsReceiver.stop()
+        telemetryServer.stop()
+        discoveryResponder.stop()
         sessionManager.stop()
         router.releaseAll(reason: "Receiver stopped")
         isListening = false
@@ -378,6 +392,18 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
 
     nonisolated public func webSocketReceiverClientDidDisconnect(address: String) {
         sessionManager.resetSession()
+    }
+
+    // MARK: - TelemetryButtonBoxDelegate (called on telemetry53537 queue)
+    nonisolated public func telemetryServerDidReceiveButton(buttonId: String, action: String, sessionId: String, seq: UInt64) -> (status: String, reason: String) {
+        let res = keyboardAdapter.triggerEts2Button(buttonId: buttonId, action: action)
+        return res.ok ? ("ok", res.reason) : ("blocked", res.reason)
+    }
+
+    nonisolated public func telemetryServerDidRequestReleaseAll() {
+        Task { @MainActor [weak self] in
+            self?.router.releaseAll(reason: "Mobile client requested release_all")
+        }
     }
 
     // MARK: - SessionManagerDelegate (called on SessionManager queue)

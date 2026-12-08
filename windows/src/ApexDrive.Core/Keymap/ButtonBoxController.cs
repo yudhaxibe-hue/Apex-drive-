@@ -89,7 +89,7 @@ public sealed class ButtonBoxController
 
             case ButtonAction.Tap:
             case ButtonAction.Toggle:
-                int holdMs = binding.Mode == "long_press" ? Math.Max(450, binding.HoldMs) : Math.Max(30, binding.HoldMs);
+                int holdMs = binding.Mode == "long_press" ? Math.Max(600, binding.HoldMs) : Math.Max(65, binding.HoldMs);
                 _injector.Tap(binding.ScanCode, binding.Extended, holdMs, binding.Key);
                 return new ButtonExecutionResult("ok", $"Tap {binding.Key} ({holdMs} ms)");
 
@@ -112,7 +112,7 @@ public sealed class ButtonBoxController
                 bool desired = packet.IsHandbrakeEngaged;
                 if (!telemetry.SdkActive || telemetry.ParkingBrake != desired)
                 {
-                    _injector.Tap(pb.ScanCode, pb.Extended, 45, pb.Key);
+                    _injector.Tap(pb.ScanCode, pb.Extended, 65, pb.Key);
                 }
             }
             _lastDrivingHandbrake = packet.IsHandbrakeEngaged;
@@ -135,18 +135,18 @@ public sealed class ButtonBoxController
             {
                 if (packet.TurnIndicatorState == TurnIndicatorState.Left && _keymap.TryGet("blinker_left", out var bl))
                 {
-                    _injector.Tap(bl.ScanCode, bl.Extended, 45, bl.Key);
+                    _injector.Tap(bl.ScanCode, bl.Extended, 65, bl.Key);
                 }
                 else if (packet.TurnIndicatorState == TurnIndicatorState.Right && _keymap.TryGet("blinker_right", out var br))
                 {
-                    _injector.Tap(br.ScanCode, br.Extended, 45, br.Key);
+                    _injector.Tap(br.ScanCode, br.Extended, 65, br.Key);
                 }
                 else if (packet.TurnIndicatorState == TurnIndicatorState.Off)
                 {
                     if (_lastDrivingTurn == TurnIndicatorState.Left && _keymap.TryGet("blinker_left", out var blOff) && (!telemetry.SdkActive || telemetry.BlinkerLeftActive))
-                        _injector.Tap(blOff.ScanCode, blOff.Extended, 45, blOff.Key);
+                        _injector.Tap(blOff.ScanCode, blOff.Extended, 65, blOff.Key);
                     if (_lastDrivingTurn == TurnIndicatorState.Right && _keymap.TryGet("blinker_right", out var brOff) && (!telemetry.SdkActive || telemetry.BlinkerRightActive))
-                        _injector.Tap(brOff.ScanCode, brOff.Extended, 45, brOff.Key);
+                        _injector.Tap(brOff.ScanCode, brOff.Extended, 65, brOff.Key);
                 }
             }
             _lastDrivingTurn = packet.TurnIndicatorState;
@@ -158,7 +158,7 @@ public sealed class ButtonBoxController
             if (_lastDrivingHazard is not null && _keymap.TryGet("hazard", out var hz))
             {
                 if (!telemetry.SdkActive || telemetry.LightsHazard != packet.RearDiffLock)
-                    _injector.Tap(hz.ScanCode, hz.Extended, 45, hz.Key);
+                    _injector.Tap(hz.ScanCode, hz.Extended, 65, hz.Key);
             }
             _lastDrivingHazard = packet.RearDiffLock;
         }
@@ -168,7 +168,7 @@ public sealed class ButtonBoxController
         {
             if (_lastDrivingHeadlights is not null && _keymap.TryGet("light_mode", out var lm))
             {
-                _injector.Tap(lm.ScanCode, lm.Extended, 45, lm.Key);
+                _injector.Tap(lm.ScanCode, lm.Extended, 65, lm.Key);
             }
             _lastDrivingHeadlights = packet.HeadlightsOn;
         }
@@ -178,7 +178,7 @@ public sealed class ButtonBoxController
         {
             if (_lastDrivingCamera is not null && _keymap.TryGet("cam_exterior_cycle", out var cam))
             {
-                _injector.Tap(cam.ScanCode, cam.Extended, 45, cam.Key);
+                _injector.Tap(cam.ScanCode, cam.Extended, 65, cam.Key);
             }
             _lastDrivingCamera = packet.CameraViewToggle;
         }
@@ -209,11 +209,19 @@ public sealed class ButtonBoxController
         int diff = ToLinear(nextGear) - ToLinear(prevGear);
         if (diff > 0 && _keymap.TryGet("gear_shift_up", out var up))
         {
-            for (int i = 0; i < diff; i++) _injector.Tap(up.ScanCode, up.Extended, 40, up.Key);
+            for (int i = 0; i < diff; i++)
+            {
+                _injector.Tap(up.ScanCode, up.Extended, 65, up.Key);
+                if (i + 1 < diff) Thread.Sleep(45);
+            }
         }
         else if (diff < 0 && _keymap.TryGet("gear_shift_down", out var dn))
         {
-            for (int i = 0; i < -diff; i++) _injector.Tap(dn.ScanCode, dn.Extended, 40, dn.Key);
+            for (int i = 0; i < -diff; i++)
+            {
+                _injector.Tap(dn.ScanCode, dn.Extended, 65, dn.Key);
+                if (i + 1 < -diff) Thread.Sleep(45);
+            }
         }
 
         // P engages parking brake; leaving P releases parking brake if telemetry says it's still engaged
@@ -221,11 +229,11 @@ public sealed class ButtonBoxController
         {
             if (nextGear == 0 && (!telemetry.SdkActive || !telemetry.ParkingBrake))
             {
-                _injector.Tap(pb.ScanCode, pb.Extended, 45, pb.Key);
+                _injector.Tap(pb.ScanCode, pb.Extended, 65, pb.Key);
             }
             else if (prevGear == 0 && nextGear != 0 && telemetry.SdkActive && telemetry.ParkingBrake)
             {
-                _injector.Tap(pb.ScanCode, pb.Extended, 45, pb.Key);
+                _injector.Tap(pb.ScanCode, pb.Extended, 65, pb.Key);
             }
         }
     }

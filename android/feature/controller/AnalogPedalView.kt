@@ -190,12 +190,13 @@ private fun DrawScope.drawReferencePedal(
     accentColor: Color,
     textMeasurer: TextMeasurer
 ) {
-    val insetPad = 14f
+    val insetPad = 5.dp.toPx()
     val plateX = insetPad
     val plateY = insetPad
     val plateW = housingW - insetPad * 2f
     val plateH = housingH - insetPad * 2f
-    val plateCorner = CornerRadius(18f, 18f)
+    val cornerPx = 7.dp.toPx()
+    val plateCorner = CornerRadius(cornerPx, cornerPx)
 
     // 1. Brushed Silver-Aluminum Plate inside dark housing
     drawRoundRect(
@@ -222,26 +223,26 @@ private fun DrawScope.drawReferencePedal(
         topLeft = Offset(plateX, plateY),
         size = Size(plateW, plateH),
         cornerRadius = plateCorner,
-        style = Stroke(width = 2.4f)
+        style = Stroke(width = 1.dp.toPx())
     )
 
     // 2. Top Horizontal Status Bar Pill
     val topBarW = plateW * 0.44f
-    val topBarH = 7.5f
+    val topBarH = 3.dp.toPx()
     val topBarX = plateX + (plateW - topBarW) / 2f
     val topBarY = plateY + plateH * 0.055f
     drawRoundRect(
         color = Color(0xFF252930),
         topLeft = Offset(topBarX, topBarY),
         size = Size(topBarW, topBarH),
-        cornerRadius = CornerRadius(4f, 4f)
+        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
     )
     if (fillFrac > 0.02f) {
         drawRoundRect(
             color = accentColor.copy(alpha = (0.40f + fillFrac * 0.60f).coerceIn(0f, 1f)),
             topLeft = Offset(topBarX, topBarY),
             size = Size(topBarW * fillFrac, topBarH),
-            cornerRadius = CornerRadius(4f, 4f)
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
         )
     }
 
@@ -256,29 +257,30 @@ private fun DrawScope.drawReferencePedal(
         ),
         topLeft = Offset(plateX, heelY),
         size = Size(plateW, heelH),
-        cornerRadius = CornerRadius(0f, 18f)
+        cornerRadius = CornerRadius(0f, cornerPx)
     )
     drawLine(
         color = Color(0xFF3E4552),
         start = Offset(plateX, heelY),
         end = Offset(plateX + plateW, heelY),
-        strokeWidth = 2.2f
+        strokeWidth = 1.dp.toPx()
     )
 
     // Fine knurled dots on heel pad
     val dotStepX = plateW * 0.09f
     val dotStepY = heelH * 0.14f
     var ry = heelY + dotStepY
-    while (ry < plateY + plateH - 8f) {
+    val dotR = 0.8.dp.toPx()
+    while (ry < plateY + plateH - 3.dp.toPx()) {
         var rx = plateX + dotStepX
         while (rx < plateX + plateW - dotStepX * 0.7f) {
-            drawCircle(color = Color(0xFF2B2E36), radius = 2.0f, center = Offset(rx, ry))
+            drawCircle(color = Color(0xFF2B2E36), radius = dotR, center = Offset(rx, ry))
             rx += dotStepX
         }
         ry += dotStepY
     }
 
-    // 4. Four Slotted Corner Screws (2 top, 2 above heel pad)
+    // 4. Four Slotted Corner Screws
     val screwR = plateW * 0.036f
     val screwXOff = plateW * 0.11f
     val screwPositions = listOf(
@@ -288,95 +290,62 @@ private fun DrawScope.drawReferencePedal(
         Offset(plateX + plateW - screwXOff, heelY - plateH * 0.045f)
     )
     screwPositions.forEach { pos ->
-        drawCircle(color = Color(0xFF343942), radius = screwR + 1.8f, center = pos)
+        drawCircle(color = Color(0xFF343942), radius = screwR + 0.8.dp.toPx(), center = pos)
         drawCircle(color = Color(0xFF9EA6B2), radius = screwR, center = pos)
         drawLine(
             color = Color(0xFF23272F),
             start = Offset(pos.x - screwR * 0.65f, pos.y - screwR * 0.35f),
             end = Offset(pos.x + screwR * 0.65f, pos.y + screwR * 0.35f),
-            strokeWidth = 2.0f
+            strokeWidth = 0.9.dp.toPx()
         )
     }
 
-    // 5. Recessed Horizontal Traction Slots + Centered "BRAKE" / "GAS" Row (Fractional, Zero-Overlap)
+    // 5. Recessed Horizontal Traction Slots + Centered "BRAKE" / "GAS" Row
     val slotW = plateW * 0.62f
-    val slotH = 8.5f
+    val slotH = 3.2.dp.toPx()
     val slotX = plateX + (plateW - slotW) / 2f
+    val slotR = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
 
-    // Two upper full slots + one lower full slot
     val fullSlotFractions = listOf(0.22f, 0.33f, 0.56f)
     fullSlotFractions.forEach { frac ->
         val sy = plateY + plateH * frac
-        drawRoundRect(
-            color = Color(0xFF20232A),
-            topLeft = Offset(slotX, sy),
-            size = Size(slotW, slotH),
-            cornerRadius = CornerRadius(4f, 4f)
-        )
+        drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(slotX, sy), size = Size(slotW, slotH), cornerRadius = slotR)
         drawLine(
             color = Color(0x88FFFFFF),
-            start = Offset(slotX + 3f, sy + slotH + 1.2f),
-            end = Offset(slotX + slotW - 3f, sy + slotH + 1.2f),
-            strokeWidth = 1.4f
+            start = Offset(slotX + 1.dp.toPx(), sy + slotH + 0.6.dp.toPx()),
+            end = Offset(slotX + slotW - 1.dp.toPx(), sy + slotH + 0.6.dp.toPx()),
+            strokeWidth = 0.6.dp.toPx()
         )
     }
 
-    // Middle row: short flanking dark slots around crisp centered BRAKE / GAS label at 0.445 * plateH
     val labelCenterY = plateY + plateH * 0.45f
     val textResult = textMeasurer.measure(
         text = labelText,
-        style = TextStyle(
-            color = Color(0xFF2E333D),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.8.sp
-        )
+        style = TextStyle(color = Color(0xFF2E333D), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
     )
     val textW = textResult.size.width.toFloat()
     val textH = textResult.size.height.toFloat()
     val textLeft = plateX + (plateW - textW) / 2f
-    val sideGap = 10f
-    val dashLeftW = (textLeft - sideGap - slotX).coerceAtLeast(10f)
+    val sideGap = 3.dp.toPx()
+    val dashLeftW = (textLeft - sideGap - slotX).coerceAtLeast(3.dp.toPx())
     val dashRightX = textLeft + textW + sideGap
-    val dashRightW = (slotX + slotW - dashRightX).coerceAtLeast(10f)
+    val dashRightW = (slotX + slotW - dashRightX).coerceAtLeast(3.dp.toPx())
     val dashY = labelCenterY - slotH / 2f
 
-    drawRoundRect(
-        color = Color(0xFF20232A),
-        topLeft = Offset(slotX, dashY),
-        size = Size(dashLeftW, slotH),
-        cornerRadius = CornerRadius(4f, 4f)
-    )
-    drawRoundRect(
-        color = Color(0xFF20232A),
-        topLeft = Offset(dashRightX, dashY),
-        size = Size(dashRightW, slotH),
-        cornerRadius = CornerRadius(4f, 4f)
-    )
-    drawText(
-        textLayoutResult = textResult,
-        topLeft = Offset(textLeft, labelCenterY - textH / 2f)
-    )
+    drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(slotX, dashY), size = Size(dashLeftW, slotH), cornerRadius = slotR)
+    drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(dashRightX, dashY), size = Size(dashRightW, slotH), cornerRadius = slotR)
+    drawText(textLayoutResult = textResult, topLeft = Offset(textLeft, labelCenterY - textH / 2f))
 
-    // 6. Integrated Outer Housing Edge Travel Gauge (vertical proportional bar)
-    val gaugeW = 6.5f
-    val gaugeX = if (isBrake) 3f else housingW - gaugeW - 3f
-    val gaugeTop = 16f
-    val gaugeBottom = housingH - 16f
+    // 6. Integrated Outer Housing Edge Travel Gauge
+    val gaugeW = 2.6.dp.toPx()
+    val gaugeX = if (isBrake) 1.2.dp.toPx() else housingW - gaugeW - 1.2.dp.toPx()
+    val gaugeTop = 6.dp.toPx()
+    val gaugeBottom = housingH - 6.dp.toPx()
     val totalGaugeH = gaugeBottom - gaugeTop
-    drawRoundRect(
-        color = Color(0xFF23262E),
-        topLeft = Offset(gaugeX, gaugeTop),
-        size = Size(gaugeW, totalGaugeH),
-        cornerRadius = CornerRadius(3.5f, 3.5f)
-    )
+    val gaugeR = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+    drawRoundRect(color = Color(0xFF23262E), topLeft = Offset(gaugeX, gaugeTop), size = Size(gaugeW, totalGaugeH), cornerRadius = gaugeR)
     if (fillFrac > 0.005f) {
         val activeH = totalGaugeH * fillFrac
-        drawRoundRect(
-            color = accentColor,
-            topLeft = Offset(gaugeX, gaugeBottom - activeH),
-            size = Size(gaugeW, activeH),
-            cornerRadius = CornerRadius(3.5f, 3.5f)
-        )
+        drawRoundRect(color = accentColor, topLeft = Offset(gaugeX, gaugeBottom - activeH), size = Size(gaugeW, activeH), cornerRadius = gaugeR)
     }
 }

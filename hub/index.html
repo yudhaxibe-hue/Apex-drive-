@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ApexDrive — Truck Cab Telemetry & Motion Steering Hub</title>
+  <link rel="icon" type="image/webp" href="./assets/logo.webp" />
+  <style>
+    :root {
+      --bg: #0d1015;
+      --surface: #151a23;
+      --surface-raised: #1c222e;
+      --border: #283140;
+      --text: #eef2f7;
+      --muted: #93a0b4;
+      --amber: #f59e0b;
+      --cyan: #22d3ee;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .shell { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(13, 16, 21, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      min-height: 64px; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); font-weight: 700; font-size: 1.05rem; letter-spacing: -0.01em; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .nav-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.9rem; font-weight: 500; transition: color 140ms ease; }
+    .nav-links a:hover { color: var(--text); }
+    .version-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--amber);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+
+    .hero {
+      position: relative; overflow: hidden;
+      border-bottom: 1px solid var(--border);
+      background: radial-gradient(circle at 80% 45%, rgba(245, 158, 11, 0.08), transparent 55%), #090b0f;
+    }
+    .hero-grid {
+      display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1.15fr);
+      align-items: center; gap: 36px; padding: 48px 0;
+    }
+    @media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; padding: 32px 0; } }
+    h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.1; font-weight: 750; letter-spacing: -0.03em; margin-bottom: 16px; }
+    .lead { color: var(--muted); font-size: 1.04rem; max-width: 52ch; margin-bottom: 24px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px;
+      border-radius: 10px; font-weight: 600; font-size: 0.92rem; text-decoration: none; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      transition: transform 120ms ease-out, border-color 140ms ease, background 140ms ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--amber); color: #0c0e12; border-color: var(--amber); }
+    .btn-primary:hover { background: #fbbf24; }
+    .btn-secondary:hover { border-color: var(--cyan); color: var(--cyan); }
+    .hero-art {
+      border-radius: 16px; overflow: hidden; border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      aspect-ratio: 16 / 9; background: #10141b;
+    }
+    .hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .meta-strip { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.84rem; color: var(--muted); }
+
+    section { padding: 48px 0; border-bottom: 1px solid var(--border); }
+    h2 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
+    .sec-sub { color: var(--muted); margin-bottom: 24px; max-width: 68ch; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem;
+      padding: 3px 8px; border-radius: 6px; background: var(--surface-raised); color: var(--cyan); border: 1px solid var(--border);
+    }
+    .card p { color: var(--muted); font-size: 0.9rem; }
+    .hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; color: var(--muted); word-break: break-all; }
+
+    .qr-panel { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; }
+    @media (max-width: 640px) { .qr-panel { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    label { font-size: 0.84rem; font-weight: 600; color: var(--muted); }
+    input, select {
+      min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0d1015; color: var(--text); font-size: 0.95rem;
+    }
+    canvas#qrCanvas {
+      width: 196px; height: 196px; border-radius: 10px; background: #fff; padding: 8px; border: 1px solid var(--border);
+    }
+    .code-line {
+      background: #0b0d11; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; color: var(--cyan); overflow-x: auto;
+    }
+    footer { padding: 28px 0 44px; color: var(--muted); font-size: 0.86rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell nav">
+      <a class="brand" href="#">
+        <img src="./assets/logo.webp" alt="ApexDrive logo" />
+        <span>ApexDrive</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#downloads">Installers</a>
+        <a href="#pair">QR Pairing</a>
+        <a href="#dashboards">Cloud Dashboards</a>
+        <a href="#setup">ETS2 Setup</a>
+      </nav>
+      <div class="version-pill" id="releasePill">
+        <span class="dot"></span>
+        <span id="latestTagText">Checking latest release...</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div>
+          <h1>Your phone is now the truck wheel, cluster, and cab switchboard.</h1>
+          <p class="lead">Run Euro Truck Simulator 2 full-screen on Windows or driving sims on macOS while your Android phone handles gyroscope, touchscreen wheel, multi-touch pedals, live gauges, and 58 cab controls.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" id="heroApkBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk">
+              Download Android App
+            </a>
+            <a class="btn btn-secondary" id="heroWinBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe">
+              Windows Companion
+            </a>
+          </div>
+          <div class="meta-strip">
+            <span>Direct LAN pairing via QR scan</span>
+            <span>In-app self-updates without GitHub hunting</span>
+            <span>Adaptive 180-deg ETS2 steering curve</span>
+          </div>
+        </div>
+        <div class="hero-art">
+          <img src="./assets/cockpit-hero.webp" alt="European truck cabin steering wheel and amber-cyan illuminated instrument cluster" />
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="shell">
+        <h2>Direct Platform Installers</h2>
+        <p class="sec-sub">Install ApexDrive once; after installation, future Android and Windows updates are fetched automatically inside the app.</p>
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-head"><h3>Android Phone App</h3><span class="tag" id="apkVerTag">APK</span></div>
+            <p>Gyro tilt wheel, touchscreen rotary wheel, turn steer buttons, multi-touch pedals, dual-dial ETS2 cluster, 58 cab switches, and SIM Dash editor.</p>
+            <a class="btn btn-primary" id="cardApkBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk">Download Android APK</a>
+            <div class="hash" id="apkMeta">Loading checksum...</div>
+          </article>
+
+          <article class="card">
+            <div class="card-head"><h3>Windows Companion</h3><span class="tag" id="winVerTag">x64 Setup</span></div>
+            <p>Reads RenCloud SCS SDK shared memory at 30 Hz, injects ViGEm analog wheel/pedals and all 58 ETS2 scan codes, and broadcasts LAN discovery QR.</p>
+            <a class="btn btn-secondary" id="cardWinBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe">Download Setup.exe</a>
+            <a class="btn" id="cardWinZipBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip">Portable ZIP</a>
+          </article>
+
+          <article class="card">
+            <div class="card-head"><h3>macOS Companion</h3><span class="tag" id="macVerTag">Apple Silicon</span></div>
+            <p>Native macOS companion receiving 50 Hz steering and pedals over Wi-Fi plus button-box keyboard forwarding and QR pairing.</p>
+            <a class="btn btn-secondary" id="cardMacDmgBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg">Download DMG</a>
+            <a class="btn" id="cardMacPkgBtn" href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg">Download PKG</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="pair">
+      <div class="shell">
+        <h2>Instant QR Pairing Link</h2>
+        <p class="sec-sub">Normally ApexDrive discovers your laptop automatically over Wi-Fi. If your network blocks multicast, generate a direct pairing QR code here and scan it inside the Android app.</p>
+        <div class="card qr-panel">
+          <div>
+            <div class="field">
+              <label for="hostIpInput">Laptop Wi-Fi IP Address</label>
+              <input id="hostIpInput" type="text" value="192.168.1.10" placeholder="e.g. 192.168.1.42" />
+            </div>
+            <div class="field">
+              <label for="hostPlatformInput">Host Operating System</label>
+              <select id="hostPlatformInput">
+                <option value="windows">Windows PC (Full ETS2 Telemetry + Wheel + 58 Switches)</option>
+                <option value="macos">macOS MacBook (Steering + Pedals + Key Switches)</option>
+              </select>
+            </div>
+            <div class="code-line" id="pairUriOut">apexdrive://pair?v=1&amp;ips=192.168.1.10&amp;udp=53535&amp;tel=53537&amp;http=5173&amp;plat=windows</div>
+          </div>
+          <div style="text-align:center;">
+            <canvas id="qrCanvas" width="196" height="196"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="dashboards">
+      <div class="shell">
+        <h2>Over-the-Air Cloud Dashboard Catalog</h2>
+        <p class="sec-sub">Served directly from Cloudflare Edge KV to the Android app's Custom Dash browser — install new instrument packs without updating the APK.</p>
+        <div class="grid-3" id="catalogGrid">
+          <div class="card"><p>Loading cloud templates from Cloudflare Worker...</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="setup">
+      <div class="shell">
+        <h2>3-Step ETS2 Live Telemetry Setup</h2>
+        <div class="grid-3">
+          <div class="card">
+            <span class="tag">Step 1</span>
+            <h3>Install SCS Telemetry Plugin</h3>
+            <p>Download <code>scs-telemetry.dll</code> from RenCloud's scs-sdk-plugin release and copy it into <code>Euro Truck Simulator 2/bin/win_x64/plugins/</code>.</p>
+          </div>
+          <div class="card">
+            <span class="tag">Step 2</span>
+            <h3>Start Companion & Pair</h3>
+            <p>Open ApexDrive Companion on Windows, then open ApexDrive on Android. Wi-Fi auto-discovery pairs automatically or scan the QR shown on screen.</p>
+          </div>
+          <div class="card">
+            <span class="tag">Step 3</span>
+            <h3>Tune 180-deg ETS2 Steering</h3>
+            <p>Use the built-in ETS2 Adapt curve in Wheel Settings so a comfortable 20% hand turn scales naturally to ~40% ETS2 wheel rotation without losing lock precision.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell" style="display:flex;justify-content:space-between;width:100%;flex-wrap:wrap;gap:12px;">
+      <span>ApexDrive Companion Suite · Edge API: apexdrive-api.apexdrive-yudha.workers.dev</span>
+      <a href="https://github.com/yudhaxibe-hue/Apex-drive-/releases" style="color:var(--cyan);text-decoration:none;">GitHub Releases Archive</a>
+    </div>
+  </footer>
+
+  <script src="./assets/qrcode.bundle.js"></script>
+  <script>
+    const WORKER_BASE = 'https://apexdrive-api.apexdrive-yudha.workers.dev';
+
+    function formatBytes(bytes) {
+      if (!bytes || typeof bytes !== 'number') return '';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    async function loadLatestRelease() {
+      const tagEl = document.getElementById('latestTagText');
+      try {
+        const res = await fetch(WORKER_BASE + '/latest.json');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        tagEl.textContent = (data.tag || 'latest') + ' · Ready';
+        if (data.android && data.android.url) {
+          document.getElementById('heroApkBtn').href = data.android.url;
+          document.getElementById('cardApkBtn').href = data.android.url;
+          document.getElementById('apkVerTag').textContent = 'v' + data.android.versionName;
+          const sizeTxt = formatBytes(data.android.sizeBytes);
+          const hashTxt = data.android.sha256 ? ('SHA-256: ' + data.android.sha256.slice(0, 16) + '...') : 'Verified GitHub Release';
+          document.getElementById('apkMeta').textContent = (sizeTxt ? sizeTxt + ' · ' : '') + hashTxt;
+        }
+        if (data.windows) {
+          document.getElementById('winVerTag').textContent = 'v' + (data.windows.version || '');
+          if (data.windows.setupExe?.url) {
+            document.getElementById('heroWinBtn').href = data.windows.setupExe.url;
+            document.getElementById('cardWinBtn').href = data.windows.setupExe.url;
+          }
+          if (data.windows.portableZip?.url) {
+            document.getElementById('cardWinZipBtn').href = data.windows.portableZip.url;
+          }
+        }
+        if (data.macos) {
+          document.getElementById('macVerTag').textContent = 'v' + (data.macos.version || '');
+          if (data.macos.dmg?.url) document.getElementById('cardMacDmgBtn').href = data.macos.dmg.url;
+          if (data.macos.pkg?.url) document.getElementById('cardMacPkgBtn').href = data.macos.pkg.url;
+        }
+      } catch {
+        tagEl.textContent = 'GitHub Releases Fallback';
+        document.getElementById('apkMeta').textContent = 'Direct release download via GitHub';
+      }
+    }
+
+    async function loadCatalog() {
+      const grid = document.getElementById('catalogGrid');
+      try {
+        const res = await fetch(WORKER_BASE + '/v1/dash/catalog');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        grid.innerHTML = '';
+        (data.templates || []).forEach((tmpl) => {
+          const card = document.createElement('article');
+          card.className = 'card';
+          const count = tmpl.pages?.[0]?.widgets?.length || 0;
+          const head = document.createElement('div');
+          head.className = 'card-head';
+          const titleEl = document.createElement('h3');
+          titleEl.textContent = String(tmpl.name || 'Dashboard');
+          const tagEl = document.createElement('span');
+          tagEl.className = 'tag';
+          tagEl.textContent = `${count} widgets`;
+          head.append(titleEl, tagEl);
+
+          const descEl = document.createElement('p');
+          descEl.textContent = String(tmpl.description || '');
+
+          const btn = document.createElement('button');
+          btn.className = 'btn';
+          btn.type = 'button';
+          btn.textContent = 'Copy .apexdash JSON';
+          btn.addEventListener('click', async () => {
+            await navigator.clipboard.writeText(JSON.stringify(tmpl, null, 2));
+            btn.textContent = 'Copied to Clipboard';
+            setTimeout(() => { btn.textContent = 'Copy .apexdash JSON'; }, 1800);
+          });
+
+          card.append(head, descEl, btn);
+          grid.appendChild(card);
+        });
+      } catch {
+        grid.innerHTML = '<div class="card"><p>Open Custom Dash inside ApexDrive Android to browse synced cloud layouts.</p></div>';
+      }
+    }
+
+    function updatePairQr() {
+      const ip = (document.getElementById('hostIpInput').value || '').trim() || '192.168.1.10';
+      const plat = document.getElementById('hostPlatformInput').value || 'windows';
+      const uri = `apexdrive://pair?v=1&ips=${encodeURIComponent(ip)}&udp=53535&ws=53536&tel=53537&http=5173&plat=${encodeURIComponent(plat)}`;
+      document.getElementById('pairUriOut').textContent = uri;
+      const canvas = document.getElementById('qrCanvas');
+      if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+        window.QRCode.toCanvas(canvas, uri, { width: 196, margin: 1, color: { dark: '#0b0e14', light: '#ffffff' } });
+      }
+    }
+
+    document.getElementById('hostIpInput').addEventListener('input', updatePairQr);
+    document.getElementById('hostPlatformInput').addEventListener('change', updatePairQr);
+    updatePairQr();
+    loadLatestRelease();
+    loadCatalog();
+  </script>
+</body>
+</html>

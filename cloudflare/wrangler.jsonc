@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "apexdrive-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-08",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "APEXDRIVE_DASH_KV",
+      "id": "dd0c6e1ef7274b5eb853c4972691cecd"
+    }
+  ]
+}

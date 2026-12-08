@@ -3,6 +3,16 @@
 *.swp
 *~
 
+# Signing & Secrets (never commit!)
+*.jks
+*.keystore
+android/keystore.properties
+
+# Design scratch
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/review/
+
 # Gradle / Android
 .gradle/
 build/

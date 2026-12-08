@@ -26,11 +26,12 @@ public partial class MainWindow : Window
     private void RenderUrlsAndQr()
     {
         string[] ips = CompanionCoordinator.DiscoverLocalLanAddresses();
-        string primaryUrl = $"http://{ips[0]}:5173";
+        string primaryIp = ips[0];
+        string pairUri = $"apexdrive://pair?host={primaryIp}&udp=53535&ws=53537&os=windows&name={Uri.EscapeDataString(Environment.MachineName)}";
         TxtLanUrls.Text = string.Join("  |  ", ips.Select(ip => $"http://{ip}:5173"));
 
         using var gen = new QRCodeGenerator();
-        using var data = gen.CreateQrCode(primaryUrl, QRCodeGenerator.ECCLevel.M);
+        using var data = gen.CreateQrCode(pairUri, QRCodeGenerator.ECCLevel.M);
         var png = new PngByteQRCode(data);
         byte[] bytes = png.GetGraphic(8);
         using var ms = new MemoryStream(bytes);
@@ -83,4 +84,10 @@ public partial class MainWindow : Window
 
     private void ChkSimulator_Changed(object sender, RoutedEventArgs e) =>
         _coordinator.UseSimulator = ChkSimulator.IsChecked == true;
+
+    private void BtnVerifyControls_Click(object sender, RoutedEventArgs e)
+    {
+        string summary = _coordinator.VerifyAndAutoBindControlsSii();
+        MessageBox.Show(this, summary, "ETS2 controls.sii Check", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
 }

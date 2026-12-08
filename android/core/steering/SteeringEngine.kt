@@ -7,39 +7,73 @@ import kotlin.math.pow
 import kotlin.math.sign
 
 data class ProcessedSteering(
-    val normalizedSteering: Float,    // Smoothed & strictly clamped [-1.0f, +1.0f]
-    val rawSteering: Float,           // Instantaneous curve output [-1.0f, +1.0f] before temporal smoothing
-    val rawAngleDegrees: Float,       // Physical tilt angle clamped to [-maxAngleDegrees, +maxAngleDegrees]
-    val visualWheelDegrees: Float,    // Smoothly mapped & locked visual wheel angle in [-visualMaxWheelDegrees, +visualMaxWheelDegrees]
-    val unwrappedPhysicalDegrees: Float = rawAngleDegrees, // Continuous sensor twist before max-angle clamp
+    val normalizedSteering: Float,
+    val rawSteering: Float,
+    val rawAngleDegrees: Float,
+    val visualWheelDegrees: Float,
+    val unwrappedPhysicalDegrees: Float = rawAngleDegrees,
     val isDeadZoneActive: Boolean,
     val isCalibrationValid: Boolean
 )
 
 /**
- * Core mathematical engine that maps physical phone rotation to progressive game steering
- * with continuous phase unwrapping (preventing ±180° / 360° wraparound), comfortable physical
- * tilt limits (±45° default), center deadzone (±2° default), and visual wheel lock (±135° default).
+ * Steering mathematical engine supporting:
+ * 1. Continuous Swing-Twist phase-unwrapped gyroscope tilt (GYRO mode)
+ * 2. ETS2_ADAPT non-linear rational curve (e.g. 20% handheld 180° turn -> 40% ETS2 lock)
+ *    with optional highway speed stability blending from live ETS2 telemetry
+ * 3. Direct Touch Wheel / Steer Button normalized input (mutually exclusive from GYRO)
  */
 class SteeringEngine(
     var settings: SteeringSettings = SteeringSettings()
 ) {
     companion object {
-        /**
-         * Android SensorManager's +Z axis points OUT of the front glass screen toward the viewer.
-         * By the right-hand rule, turning the wheel left (counter-clockwise as viewed on screen)
-         * yields a positive rotation around +Z, whereas screen-clockwise (steer right = positive)
-         * aligns with -Z (into the screen). Passing ANDROID_DEVICE_AXIS_Z makes left turns
-         * produce negative degrees / [-1.0, 0) steering and right turns produce positive degrees / (0, +1.0].
-         */
         const val ANDROID_DEVICE_AXIS_Z: Float = -1.0f
+
+        /**
+         * Rational concave boost mapping normalized fraction x in [0, 1] such that
+         * f(0) = 0, f(0.20) = adaptAt20Percent (default 0.40), f(1) = 1.
+         */
+        fun evaluateEts2Adapt(linearFrac: Float, adaptAt20Percent: Float = 0.40f): Float {
+            val x = linearFrac.coerceIn(0f, 1f)
+            val target20 = adaptAt20Percent.coerceIn(0.20f, 0.65f)
+            if (target20 <= 0.2001f) return x
+            val k = (target20 - 0.20f) / (0.20f * (1.0f - target20))
+            return (((1.0f + k) * x) / (1.0f + k * x)).coerceIn(0f, 1f)
+        }
+
+        fun evaluateCurve(
+            linearFrac: Float,
+            settings: SteeringSettings,
+            vehicleSpeedKmh: Float = 0f
+        ): Float {
+            val x = linearFrac.coerceIn(0f, 1f)
+            val curved = when (settings.responseCurve) {
+                ResponseCurveType.LINEAR -> x
+                ResponseCurveType.PROGRESSIVE -> {
+                    val expVal = settings.progressiveExponent.coerceIn(1.0f, 3.0f)
+                    x.pow(expVal)
+                }
+                ResponseCurveType.ETS2_ADAPT -> {
+                    val baseTarget = settings.adaptRatioAt20Percent.coerceIn(0.20f, 0.65f)
+                    // At highway cruise (50..90 km/h), softly blend boost down slightly for lane stability
+                    // while preserving strong response for city & parking turns (<40 km/h).
+                    val effectiveTarget = if (settings.speedAdaptiveDamping && vehicleSpeedKmh > 40f) {
+                        val speedFactor = ((vehicleSpeedKmh - 40f) / 60f).coerceIn(0f, 1f)
+                        baseTarget - speedFactor * ((baseTarget - 0.26f).coerceAtLeast(0f))
+                    } else {
+                        baseTarget
+                    }
+                    evaluateEts2Adapt(x, effectiveTarget)
+                }
+            }
+            return (curved * settings.sensitivity).coerceIn(0f, 1f)
+        }
     }
 
     private val calibrationManager = CalibrationManager()
     private var smoothedSteering: Float = 0.0f
     private var lastTimestampMs: Long = 0L
 
-    // Continuous phase tracking prevents sudden -180° <-> +180° flips if phone rotates past ±180°
     private var hasPreviousWrappedSample: Boolean = false
     private var previousWrappedDeg: Float = 0.0f
     private var continuousAngleDeg: Float = 0.0f
@@ -65,16 +99,13 @@ class SteeringEngine(
         continuousAngleDeg = 0.0f
     }
 
-    /**
-     * Processes live sensor quaternion into normalized steering output [-1.0, 1.0]
-     * and clamped visual wheel rotation [-visualMaxWheelDegrees, +visualMaxWheelDegrees].
-     */
     fun processOrientation(
         currentOrientation: Quaternion,
-        timestampMs: Long,
+        timestampMs: Long = System.currentTimeMillis(),
         axisX: Float = 0.0f,
         axisY: Float = 0.0f,
-        axisZ: Float = 1.0f
+        axisZ: Float = 1.0f,
+        vehicleSpeedKmh: Float = 0.0f
     ): ProcessedSteering {
         if (!calibrationManager.isCalibrated) {
             return ProcessedSteering(
@@ -88,15 +119,10 @@ class SteeringEngine(
             )
         }
 
-        // 1. Compute relative orientation: q_rel = q0^-1 * q
         val qRel = calibrationManager.getRelativeOrientation(currentOrientation)
-
-        // 2. Isolate shortest-arc wrapped twist in [-180°, +180°] via Swing-Twist decomposition
         val twistRadians = qRel.extractTwistAngleRadians(axisX, axisY, axisZ)
         val wrappedDeg = twistRadians * (180.0f / Math.PI.toFloat())
 
-        // Unwrap continuously so over-rotation past ±180° stays saturated at max lock
-        // instead of wrapping around or spinning the visual steering wheel 360°
         if (!hasPreviousWrappedSample) {
             continuousAngleDeg = wrappedDeg
             previousWrappedDeg = wrappedDeg
@@ -115,12 +141,10 @@ class SteeringEngine(
         val signedUnwrappedDeg = if (settings.invertDirection) -continuousAngleDeg else continuousAngleDeg
         val maxAngle = if (settings.maxAngleDegrees > 1.0f) settings.maxAngleDegrees else 45.0f
 
-        // 3. Physical Tilt Limit: clamp sensor angle to comfortable range [-maxAngle, +maxAngle] (e.g. ±45°)
         val clampedPhysicalAngle = signedUnwrappedDeg.coerceIn(-maxAngle, maxAngle)
         val absAngle = abs(clampedPhysicalAngle)
         val deadZoneAngle = settings.effectiveDeadZoneDegrees()
 
-        // 4. Center Deadzone & Calibration Response Curve
         val rawNormalized: Float
         val isDeadZone: Boolean
 
@@ -131,19 +155,10 @@ class SteeringEngine(
             isDeadZone = false
             val span = (maxAngle - deadZoneAngle).coerceAtLeast(1.0f)
             val linearFrac = ((absAngle - deadZoneAngle) / span).coerceIn(0.0f, 1.0f)
-
-            val curvedFrac = when (settings.responseCurve) {
-                ResponseCurveType.LINEAR -> linearFrac * settings.sensitivity
-                ResponseCurveType.PROGRESSIVE -> {
-                    val exp = settings.progressiveExponent.coerceIn(1.0f, 3.0f)
-                    linearFrac.pow(exp) * settings.sensitivity
-                }
-            }
-
+            val curvedFrac = evaluateCurve(linearFrac, settings, vehicleSpeedKmh)
             rawNormalized = (sign(clampedPhysicalAngle) * curvedFrac).coerceIn(-1.0f, 1.0f)
         }
 
-        // 5. Time-Aware Exponential Smoothing Filter
         if (settings.smoothingTimeConstantSeconds <= 0.001f || lastTimestampMs == 0L || timestampMs <= lastTimestampMs) {
             smoothedSteering = rawNormalized
         } else {
@@ -154,24 +169,48 @@ class SteeringEngine(
         }
         lastTimestampMs = timestampMs
 
-        // Snap cleanly to zero inside deadzone so the vehicle tracks straight without micro-jitter
         if (isDeadZone && (settings.smoothingTimeConstantSeconds <= 0.001f || abs(smoothedSteering) < 0.005f)) {
             smoothedSteering = 0.0f
         }
 
-        val clampedSteering = smoothedSteering.coerceIn(-1.0f, 1.0f)
-
-        // 6. Visual Wheel Lock: smoothly map clamped game steering [-1.0, +1.0] onto [-visualMax, +visualMax] (e.g. ±135°)
-        val maxVisualLock = settings.visualMaxWheelDegrees.coerceIn(30.0f, 270.0f)
-        val visualWheelDeg = (clampedSteering * maxVisualLock).coerceIn(-maxVisualLock, maxVisualLock)
+        val clampedOutput = smoothedSteering.coerceIn(-1.0f, 1.0f)
+        val visualMax = settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        val visualDeg = (clampedOutput * visualMax).coerceIn(-visualMax, visualMax)
 
         return ProcessedSteering(
-            normalizedSteering = clampedSteering,
+            normalizedSteering = clampedOutput,
             rawSteering = rawNormalized,
             rawAngleDegrees = clampedPhysicalAngle,
-            visualWheelDegrees = visualWheelDeg,
+            visualWheelDegrees = visualDeg,
             unwrappedPhysicalDegrees = signedUnwrappedDeg,
             isDeadZoneActive = isDeadZone,
+            isCalibrationValid = true
+        )
+    }
+
+    /**
+     * Evaluates non-gyro input (Touch Wheel drag or Steer Buttons) through the exact same
+     * ETS2 adaptive / linear / progressive response curve.
+     */
+    fun processManualInput(
+        manualLinearSigned: Float,
+        vehicleSpeedKmh: Float = 0.0f
+    ): ProcessedSteering {
+        val clamped = manualLinearSigned.coerceIn(-1.0f, 1.0f)
+        val curved = if (abs(clamped) < 0.01f) {
+            0.0f
+        } else {
+            (sign(clamped) * evaluateCurve(abs(clamped), settings, vehicleSpeedKmh)).coerceIn(-1.0f, 1.0f)
+        }
+        val visualMax = settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        val maxAngle = settings.maxAngleDegrees.coerceAtLeast(10f)
+        return ProcessedSteering(
+            normalizedSteering = curved,
+            rawSteering = curved,
+            rawAngleDegrees = clamped * maxAngle,
+            visualWheelDegrees = (curved * visualMax).coerceIn(-visualMax, visualMax),
+            unwrappedPhysicalDegrees = clamped * maxAngle,
+            isDeadZoneActive = abs(clamped) < 0.01f,
             isCalibrationValid = true
         )
     }

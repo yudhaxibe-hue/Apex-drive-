@@ -122,7 +122,7 @@ fun DPadControl(
                 color = Color(0xFF1A1C21),
                 radius = w * 0.43f,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.5f)
+                style = Stroke(width = 1.2.dp.toPx())
             )
 
             // Center tactile dimple
@@ -302,7 +302,7 @@ fun AuxSwitchButton(
             )
 
             val iconColor = if (isActive) activeAmber else Color(0xFF9EA6B3)
-            val stroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             val centerY = h * 0.58f
 
             when (iconType) {
@@ -404,6 +404,7 @@ private fun DrawScope.drawDiffLockIcon(w: Float, h: Float, isFront: Boolean, col
 fun GearSelector(
     activeGear: GearPosition,
     onGearSelected: (GearPosition) -> Unit,
+    scale: Float = 1.0f,
     modifier: Modifier = Modifier
 ) {
     val gears = listOf(
@@ -416,11 +417,12 @@ fun GearSelector(
 
     Row(
         modifier = modifier
+            .width((142.dp * scale).coerceAtLeast(126.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF14161A))
             .border(1.2.dp, Color(0xFF282B33), RoundedCornerShape(10.dp))
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         gears.forEach { (gear, label) ->
@@ -429,12 +431,10 @@ fun GearSelector(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .width(29.dp)
-                    .height(34.dp)
+                    .weight(1f)
+                    .height((40.dp * scale).coerceAtLeast(36.dp))
                     .clip(RoundedCornerShape(7.dp))
-                    .background(
-                        if (isSelected) Color(0xFF241D14) else Color(0xFF1C1E23)
-                    )
+                    .background(if (isSelected) Color(0xFF241D14) else Color(0xFF1C1E23))
                     .border(
                         width = if (isSelected) 1.4.dp else 1.dp,
                         color = if (isSelected) amberGlow else Color(0xFF2D3039),
@@ -455,6 +455,7 @@ fun GearSelector(
                     text = label,
                     color = if (isSelected) amberGlow else Color(0xFF5D6370),
                     fontSize = 12.sp,
+                    maxLines = 1,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -463,15 +464,11 @@ fun GearSelector(
     }
 }
 
-/**
- * E-Brake Module matching reference card:
- * - Top row: Green (RELEASED) or Red (ENGAGED) LED + "E-BRAKE" + status micro-text
- * - Bottom half: Side-profile handbrake lever graphic with red stitching accents
- */
 @Composable
 fun EBrakeControl(
     isEngaged: Boolean,
     onToggle: () -> Unit,
+    scale: Float = 1.0f,
     modifier: Modifier = Modifier
 ) {
     val leverTiltDeg = animateFloatAsState(
@@ -483,48 +480,34 @@ fun EBrakeControl(
 
     Column(
         modifier = modifier
-            .width(126.dp)
-            .height(58.dp)
+            .width((124.dp * scale).coerceAtLeast(112.dp))
+            .height((60.dp * scale).coerceAtLeast(54.dp))
             .clip(RoundedCornerShape(8.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1A1C21), Color(0xFF131418))
-                )
-            )
+            .background(Brush.verticalGradient(listOf(Color(0xFF1A1C21), Color(0xFF131418))))
             .border(
                 width = if (isEngaged) 1.5.dp else 1.dp,
                 color = if (isEngaged) Color(0xFFE53935) else Color(0xFF2B2F37),
                 shape = RoundedCornerShape(8.dp)
             )
             .clickable { onToggle() }
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            // Glowing Status LED
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
                     .background(ledColor)
-                    .border(1.5.dp, ledColor.copy(alpha = 0.4f), CircleShape)
+                    .border(1.dp, ledColor.copy(alpha = 0.4f), CircleShape)
             )
             Column {
-                Text(
-                    text = "E-BRAKE",
-                    color = Color(0xFFE5E9F0),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp,
-                    lineHeight = 11.sp
-                )
+                Text("E-BRAKE", color = Color(0xFFE5E9F0), fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.ExtraBold, lineHeight = 11.sp)
                 Text(
                     text = if (isEngaged) "ENGAGED" else "RELEASED",
                     color = if (isEngaged) Color(0xFFFF6B5E) else Color(0xFF7FA38D),
-                    fontSize = 7.5.sp,
+                    fontSize = 8.sp,
+                    maxLines = 1,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 9.sp
@@ -532,125 +515,56 @@ fun EBrakeControl(
             }
         }
 
-        // Articulated Handbrake Lever Illustration matching reference
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-        ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(20.dp)) {
             val w = size.width
             val h = size.height
             val pivot = Offset(w * 0.78f, h * 0.72f)
+            val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            drawRoundRect(color = Color(0xFF101215), topLeft = Offset(w * 0.42f, h * 0.52f), size = Size(w * 0.54f, h * 0.44f), cornerRadius = corner)
+            drawRoundRect(color = Color(0xFF333843), topLeft = Offset(w * 0.42f, h * 0.52f), size = Size(w * 0.54f, h * 0.44f), cornerRadius = corner, style = Stroke(width = 0.9.dp.toPx()))
+            drawLine(color = Color(0xFFE03A2F), start = Offset(w * 0.50f, h * 0.80f), end = Offset(w * 0.86f, h * 0.60f), strokeWidth = 1.2.dp.toPx())
 
-            // Base mounting bracket at right
-            drawRoundRect(
-                color = Color(0xFF101215),
-                topLeft = Offset(w * 0.42f, h * 0.52f),
-                size = Size(w * 0.54f, h * 0.44f),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
-            drawRoundRect(
-                color = Color(0xFF333843),
-                topLeft = Offset(w * 0.42f, h * 0.52f),
-                size = Size(w * 0.54f, h * 0.44f),
-                cornerRadius = CornerRadius(6f, 6f),
-                style = Stroke(width = 1.6f)
-            )
-
-            // Red mechanical cable / linkage highlight
-            drawLine(
-                color = Color(0xFFE03A2F),
-                start = Offset(w * 0.50f, h * 0.80f),
-                end = Offset(w * 0.86f, h * 0.60f),
-                strokeWidth = 2.4f
-            )
-
-            // Pivoting handbrake lever arm
             rotate(degrees = leverTiltDeg.value, pivot = pivot) {
                 val gripLeft = w * 0.14f
                 val gripRight = w * 0.86f
-                val armTop = h * 0.36f
-                val armH = 14f
-
-                // Chrome release thumb button at left tip
-                drawRoundRect(
-                    color = Color(0xFFCFD6E0),
-                    topLeft = Offset(gripLeft - 11f, armTop + 2.5f),
-                    size = Size(13f, armH - 5f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-
-                // Dark leather handle grip
-                drawRoundRect(
-                    color = Color(0xFF282C34),
-                    topLeft = Offset(gripLeft, armTop),
-                    size = Size(gripRight - gripLeft, armH),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-                drawRoundRect(
-                    color = Color(0xFF4B5160),
-                    topLeft = Offset(gripLeft, armTop),
-                    size = Size(gripRight - gripLeft, armH),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(width = 1.5f)
-                )
-
-                // Red diagonal racing stitch details along handle
-                for (i in 0..3) {
-                    val sx = gripLeft + 22f + i * 20f
-                    drawLine(
-                        color = Color(0xFFE53935),
-                        start = Offset(sx, armTop + 3f),
-                        end = Offset(sx + 7f, armTop + armH - 3f),
-                        strokeWidth = 2.2f,
-                        cap = StrokeCap.Round
-                    )
-                }
+                val armTop = h * 0.34f
+                val armH = 6.dp.toPx()
+                drawRoundRect(color = Color(0xFFCFD6E0), topLeft = Offset(gripLeft - 4.dp.toPx(), armTop + 1.dp.toPx()), size = Size(5.dp.toPx(), armH - 2.dp.toPx()), cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()))
+                drawRoundRect(color = Color(0xFF282C34), topLeft = Offset(gripLeft, armTop), size = Size(gripRight - gripLeft, armH), cornerRadius = corner)
+                drawRoundRect(color = Color(0xFF4B5160), topLeft = Offset(gripLeft, armTop), size = Size(gripRight - gripLeft, armH), cornerRadius = corner, style = Stroke(width = 0.8.dp.toPx()))
             }
-
-            // Pivot rivet on bracket
-            drawCircle(color = Color(0xFF6B7382), radius = 3.8f, center = pivot)
+            drawCircle(color = Color(0xFF6B7382), radius = 1.8.dp.toPx(), center = pivot)
         }
     }
 }
 
-/**
- * Steering Center Trim & Recalibration Capsule directly beneath the steering wheel:
- * - Left: Green/Amber circular reset/recalibrate button ("Calibrate Centre")
- * - Right: Sleek horizontal track showing real-time normalized steering needle dot
- */
 @Composable
 fun SteeringTrimBar(
     normalizedSteering: Float,
     isCalibrated: Boolean,
     onRecalibrate: () -> Unit,
+    widthDp: Dp = 190.dp,
     modifier: Modifier = Modifier
 ) {
     val dotFrac = ((normalizedSteering.coerceIn(-1f, 1f) + 1f) / 2f)
     val iconTint = if (isCalibrated) Color(0xFF00E676) else Color(0xFFFFB300)
-    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .width(190.dp)
-            .height(26.dp)
-            .clip(RoundedCornerShape(13.dp))
+            .width(widthDp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(15.dp))
             .background(Color(0xFF121418))
-            .border(1.dp, Color(0xFF282B33), RoundedCornerShape(13.dp))
+            .border(1.dp, Color(0xFF282B33), RoundedCornerShape(15.dp))
             .padding(horizontal = 4.dp)
     ) {
-        // Green circular recalibrate icon with enlarged tap zone
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(34.dp)
-                .fillMaxHeight()
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onRecalibrate
-                )
+                .size(width = 44.dp, height = 30.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onRecalibrate)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -670,13 +584,12 @@ fun SteeringTrimBar(
                         useCenter = false,
                         topLeft = Offset(c.x - r, c.y - r),
                         size = Size(r * 2f, r * 2f),
-                        style = Stroke(width = 1.8f, cap = StrokeCap.Round)
+                        style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
                     )
-                    // Arrowhead on reset arc
                     val tip = Path().apply {
-                        moveTo(c.x - r * 0.2f, c.y - r - 2.4f)
-                        lineTo(c.x + r * 0.45f, c.y - r - 0.5f)
-                        lineTo(c.x - r * 0.1f, c.y - r + 2.5f)
+                        moveTo(c.x - r * 0.2f, c.y - r - 1.5.dp.toPx())
+                        lineTo(c.x + r * 0.45f, c.y - r - 0.3.dp.toPx())
+                        lineTo(c.x - r * 0.1f, c.y - r + 1.5.dp.toPx())
                         close()
                     }
                     drawPath(tip, color = iconTint)
@@ -686,7 +599,6 @@ fun SteeringTrimBar(
 
         Spacer(modifier = Modifier.width(2.dp))
 
-        // Steering Center Indicator Track + Spherical White Dot
         Canvas(
             modifier = Modifier
                 .weight(1f)
@@ -695,34 +607,13 @@ fun SteeringTrimBar(
         ) {
             val w = size.width
             val cy = size.height / 2f
-            // Recessed groove
-            drawRoundRect(
-                color = Color(0xFF0A0B0D),
-                topLeft = Offset(0f, cy - 2.5f),
-                size = Size(w, 5f),
-                cornerRadius = CornerRadius(2.5f, 2.5f)
-            )
-            drawRoundRect(
-                color = Color(0xFF282C35),
-                topLeft = Offset(0f, cy - 2.5f),
-                size = Size(w, 5f),
-                cornerRadius = CornerRadius(2.5f, 2.5f),
-                style = Stroke(width = 1f)
-            )
-            // Subtle center tick
-            drawLine(
-                color = Color(0xFF3E4452),
-                start = Offset(w / 2f, cy - 4.5f),
-                end = Offset(w / 2f, cy + 4.5f),
-                strokeWidth = 1f
-            )
-            // Live white spherical indicator dot
-            val dotX = (4f + (w - 8f) * dotFrac).coerceIn(4f, w - 4f)
-            drawCircle(
-                color = Color.White,
-                radius = 4.2f,
-                center = Offset(dotX, cy)
-            )
+            val r = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+            drawRoundRect(color = Color(0xFF0A0B0D), topLeft = Offset(0f, cy - 1.5.dp.toPx()), size = Size(w, 3.dp.toPx()), cornerRadius = r)
+            drawRoundRect(color = Color(0xFF282C35), topLeft = Offset(0f, cy - 1.5.dp.toPx()), size = Size(w, 3.dp.toPx()), cornerRadius = r, style = Stroke(width = 0.6.dp.toPx()))
+            drawLine(color = Color(0xFF3E4452), start = Offset(w / 2f, cy - 3.dp.toPx()), end = Offset(w / 2f, cy + 3.dp.toPx()), strokeWidth = 0.7.dp.toPx())
+            val pad = 2.dp.toPx()
+            val dotX = (pad + (w - pad * 2f) * dotFrac).coerceIn(pad, w - pad)
+            drawCircle(color = Color.White, radius = 2.4.dp.toPx(), center = Offset(dotX, cy))
         }
     }
 }

@@ -5,9 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +34,9 @@ import com.apexdrive.core.transport.Ets2TelemetryCatalog
 import com.apexdrive.core.transport.Ets2TelemetryClient
 import com.apexdrive.core.transport.Ets2TelemetryState
 import com.apexdrive.core.transport.TelemetryOrigin
+import com.apexdrive.core.ui.ApexPalette
+import com.apexdrive.core.ui.Ets2VectorIcons
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -202,16 +208,26 @@ fun DigitalTileWidget(
             Text(
                 dispStr,
                 color = if (origin == TelemetryOrigin.NOT_AVAILABLE) Color(0xFFFF9900) else Color.White,
-                fontSize = if (origin == TelemetryOrigin.NOT_AVAILABLE) 11.sp else 21.sp,
+                fontSize = if (origin == TelemetryOrigin.NOT_AVAILABLE) 10.sp else 18.sp,
                 fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(unitStr, color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(unitStr, color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         if (minMax != null && telemetry.sdkActive && origin != TelemetryOrigin.NOT_AVAILABLE) {
             val lo = Ets2Units.formatBinding(binding, minMax.first, units).first
             val hi = Ets2Units.formatBinding(binding, minMax.second, units).first
-            Text("MIN $lo • MAX $hi", color = Color(0xFF6C7789), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                "MIN $lo • MAX $hi",
+                color = Color(0xFF6C7789),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -305,29 +321,30 @@ fun GearDrivetrainWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Mod
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TelltaleBarWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Modifier) {
     val active = telemetry.sdkActive
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF11151E))
-            .border(1.dp, Color(0xFF252D3D), RoundedCornerShape(8.dp))
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .background(ApexPalette.SlateSurface)
+            .border(1.dp, ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
-        PillTag("◄ L", active && telemetry.blinkerLeftOn, Color(0xFF00E676))
-        PillTag("R ►", active && telemetry.blinkerRightOn, Color(0xFF00E676))
-        PillTag("HAZ", active && telemetry.lightsHazard, Color(0xFFFF9900))
-        PillTag("PARK", active && telemetry.parkingBrake, Color(0xFFFF334B))
-        PillTag("LOW", active && telemetry.lightsBeamLow, Color(0xFF00E676))
-        PillTag("HIGH", active && telemetry.lightsBeamHigh, Color(0xFF00E5FF))
-        PillTag("BCN", active && telemetry.lightsBeacon, Color(0xFFFF9900))
-        PillTag("DIFF", active && telemetry.differentialLock, Color(0xFFFF9900))
-        PillTag("CC", active && telemetry.cruiseControlOn, Color(0xFF00E676))
-        PillTag("AIR!", active && (telemetry.airPressureWarning || telemetry.airPressureEmergency), Color(0xFFFF334B))
-        PillTag("AXL", active && (telemetry.liftAxle || telemetry.trailerLiftAxle), Color(0xFFFF9900))
+        PillTag("L", active && telemetry.blinkerLeftOn, ApexPalette.GreenOk)
+        PillTag("R", active && telemetry.blinkerRightOn, ApexPalette.GreenOk)
+        PillTag("HAZ", active && telemetry.lightsHazard, ApexPalette.AmberGlow)
+        PillTag("PARK", active && telemetry.parkingBrake, ApexPalette.RedAlert)
+        PillTag("LOW", active && telemetry.lightsBeamLow, ApexPalette.GreenOk)
+        PillTag("HIGH", active && telemetry.lightsBeamHigh, ApexPalette.CyanTelemetry)
+        PillTag("BCN", active && telemetry.lightsBeacon, ApexPalette.AmberGlow)
+        PillTag("DIFF", active && telemetry.differentialLock, ApexPalette.AmberGlow)
+        PillTag("CC", active && telemetry.cruiseControlOn, ApexPalette.GreenOk)
+        PillTag("AIR!", active && (telemetry.airPressureWarning || telemetry.airPressureEmergency), ApexPalette.RedAlert)
+        PillTag("AXL", active && (telemetry.liftAxle || telemetry.trailerLiftAxle), ApexPalette.AmberGlow)
     }
 }
 
@@ -402,15 +419,31 @@ fun Ets2ActionButton(
     modifier: Modifier = Modifier
 ) {
     var confirmArmedUntil by remember { mutableLongStateOf(0L) }
+    var isConfirmArmed by remember { mutableStateOf(false) }
+
+    // Automatically reset safety confirmation after 3 seconds without polling UI frames
+    LaunchedEffect(confirmArmedUntil) {
+        val remaining = confirmArmedUntil - System.currentTimeMillis()
+        if (remaining > 0L) {
+            isConfirmArmed = true
+            delay(remaining)
+        }
+        isConfirmArmed = false
+    }
+
     val confirmedActive = telemetry.sdkActive && actionDef.telemetryActive(telemetry)
-    val nowMs = System.currentTimeMillis()
-    val isConfirmArmed = actionDef.mode == Ets2ButtonMode.CONFIRM_REQUIRED && nowMs < confirmArmedUntil
 
     val borderColor = when {
-        isConfirmArmed -> Color(0xFFFF334B)
-        confirmedActive && actionDef.isAlertColor -> Color(0xFFFF334B)
-        confirmedActive -> Color(0xFF00E676)
-        else -> Color(0xFF30394A)
+        isConfirmArmed -> ApexPalette.RedAlert
+        confirmedActive && actionDef.isAlertColor -> ApexPalette.RedAlert
+        confirmedActive -> ApexPalette.GreenOk
+        else -> ApexPalette.BrushedBezel
+    }
+    val iconTint = when {
+        isConfirmArmed -> ApexPalette.RedAlert
+        confirmedActive && actionDef.isAlertColor -> ApexPalette.RedAlert
+        confirmedActive -> ApexPalette.GreenOk
+        else -> ApexPalette.AmberGlow
     }
 
     Box(
@@ -418,8 +451,8 @@ fun Ets2ActionButton(
         modifier = modifier
             .defaultMinSize(minWidth = 64.dp, minHeight = 64.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isConfirmArmed) Color(0xFF47121B) else Color(0xFF181D27))
-            .border(2.dp, borderColor, RoundedCornerShape(10.dp))
+            .background(if (isConfirmArmed) Color(0xFF3E131A) else ApexPalette.SlateSurface)
+            .border(1.5.dp, borderColor, RoundedCornerShape(10.dp))
             .pointerInput(actionDef.actionId, telemetry.sdkActive, telemetry.speedMps) {
                 detectTapGestures(
                     onPress = {
@@ -446,14 +479,15 @@ fun Ets2ActionButton(
                             Ets2ButtonMode.CONFIRM_REQUIRED -> {
                                 val speedKmh = telemetry.speedMps * 3.6f
                                 if (actionDef.actionId == "trailer_attach" && telemetry.sdkActive && speedKmh > 1.0f) {
-                                    onBlockedFeedback("Stop truck (<= 1 km/h) before detaching trailer!")
+                                    onBlockedFeedback("Stop truck (<= 1 km/h) before detaching trailer")
                                     return@detectTapGestures
                                 }
-                                if (System.currentTimeMillis() > confirmArmedUntil) {
+                                if (!isConfirmArmed) {
                                     confirmArmedUntil = System.currentTimeMillis() + 3000L
                                     haptics.triggerTactileControl(TactileControlType.TURN_SIGNAL)
                                 } else {
                                     confirmArmedUntil = 0L
+                                    isConfirmArmed = false
                                     haptics.triggerTactileControl(TactileControlType.HAZARD)
                                     telemetryClient.sendButtonEvent(actionDef.actionId, "tap")
                                 }
@@ -472,24 +506,33 @@ fun Ets2ActionButton(
                     }
                 )
             }
-            .padding(6.dp)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         if (isPending) {
             CircularProgressIndicator(
                 strokeWidth = 2.dp,
-                color = Color(0xFF00E5FF),
+                color = ApexPalette.CyanTelemetry,
                 modifier = Modifier.size(12.dp).align(Alignment.TopEnd)
             )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(iconOverride ?: actionDef.icon, fontSize = 16.sp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Ets2VectorIcons.iconFor(iconOverride ?: actionDef.actionId),
+                contentDescription = labelOverride ?: actionDef.label,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
             Text(
                 text = if (isConfirmArmed) "TAP AGAIN" else (labelOverride ?: actionDef.label),
-                color = if (confirmedActive) Color.White else Color(0xFFB8C2D1),
+                color = if (confirmedActive) Color.White else ApexPalette.TextPrimary,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

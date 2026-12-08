@@ -64,7 +64,7 @@ class ProtocolHardeningTest {
 
     @Test
     fun testHighFrequency10kFrameSteeringAndHapticsStressStability() {
-        val steering = SteeringEngine(SteeringSettings())
+        val steering = SteeringEngine(SteeringSettings(maxAngleDegrees = 45.0f))
         val haptics = HapticEngine(HapticSettings())
         val baseQ = Quaternion.IDENTITY
         steering.calibrate(baseQ)

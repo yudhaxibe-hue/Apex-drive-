@@ -2,18 +2,34 @@ package com.apexdrive.core.steering
 
 enum class ResponseCurveType {
     LINEAR,
-    PROGRESSIVE // Exponential / power curve providing fine precision near center
+    PROGRESSIVE,
+    ETS2_ADAPT
+}
+
+/**
+ * Strictly mutually exclusive steering control sources.
+ * When TOUCH_WHEEL or STEER_BUTTONS is active, gyroscope tilt input is ignored.
+ * When GYRO is active, finger wheel rotation is ignored.
+ */
+enum class SteeringInputMode(val label: String) {
+    GYRO("Gyro Tilt"),
+    TOUCH_WHEEL("Touch Wheel"),
+    STEER_BUTTONS("Steer Buttons")
 }
 
 data class SteeringSettings(
-    val maxAngleDegrees: Float = 45.0f, // Full steering lock at ±45° comfortable physical phone tilt
-    val visualMaxWheelDegrees: Float = 135.0f, // Realistic on-screen steering wheel lock (±135°)
-    val deadZoneDegrees: Float = 2.0f, // Center deadzone (±2°) so car tracks straight when level
-    val deadZoneFraction: Float? = null, // Optional legacy fraction override when specified by tests/profiles
+    val inputMode: SteeringInputMode = SteeringInputMode.GYRO,
+    val maxAngleDegrees: Float = 90.0f, // 180° total lock (±90° handheld) default for easy control
+    val visualMaxWheelDegrees: Float = 135.0f,
+    val deadZoneDegrees: Float = 2.0f,
+    val deadZoneFraction: Float? = null,
     val sensitivity: Float = 1.0f,
-    val responseCurve: ResponseCurveType = ResponseCurveType.PROGRESSIVE,
+    val responseCurve: ResponseCurveType = ResponseCurveType.ETS2_ADAPT,
     val progressiveExponent: Float = 1.6f,
-    val smoothingTimeConstantSeconds: Float = 0.035f, // ~35ms low-pass smoothing
+    val adaptRatioAt20Percent: Float = 0.40f, // 20% phone turn -> 40% ETS2 wheel turn by default
+    val speedAdaptiveDamping: Boolean = true,
+    val touchSelfCenterOnRelease: Boolean = true,
+    val smoothingTimeConstantSeconds: Float = 0.035f,
     val invertDirection: Boolean = false
 ) {
     fun effectiveDeadZoneDegrees(): Float {

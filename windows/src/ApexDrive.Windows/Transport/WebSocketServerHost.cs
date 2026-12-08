@@ -17,8 +17,9 @@ public sealed class WebSocketServerHost : IDisposable
     private readonly HttpListener _wsDrivingListener = new();
     private readonly HttpListener _wsTelemetryListener = new();
     private readonly HttpListener _httpStaticListener = new();
-    private readonly ConcurrentDictionary<Guid, WebSocket> _telemetryClients = new();
+    private readonly ConcurrentDictionary<Guid, (WebSocket Socket, SemaphoreSlim Lock)> _telemetryClients = new();
     private readonly ConcurrentDictionary<string, string> _sharedDashboards = new();
+    private readonly string _dashStoreDir;
     private readonly string _staticRoot;
     private CancellationTokenSource? _cts;
 
@@ -31,6 +32,10 @@ public sealed class WebSocketServerHost : IDisposable
     public WebSocketServerHost(string staticRoot)
     {
         _staticRoot = staticRoot;
+        _dashStoreDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ApexDrive", "Dashboards");
+        try { Directory.CreateDirectory(_dashStoreDir); } catch { }
         _wsDrivingListener.Prefixes.Add("http://+:53536/");
         _wsTelemetryListener.Prefixes.Add("http://+:53537/");
         _httpStaticListener.Prefixes.Add("http://+:5173/");
@@ -59,9 +64,9 @@ public sealed class WebSocketServerHost : IDisposable
         _cts?.Dispose();
         _cts = null;
 
-        foreach (var (_, ws) in _telemetryClients)
+        foreach (var (_, entry) in _telemetryClients)
         {
-            try { ws.Abort(); ws.Dispose(); } catch { }
+            try { entry.Socket.Abort(); entry.Socket.Dispose(); entry.Lock.Dispose(); } catch { }
         }
         _telemetryClients.Clear();
 
@@ -74,20 +79,30 @@ public sealed class WebSocketServerHost : IDisposable
     {
         if (_telemetryClients.IsEmpty) return;
         byte[] bytes = Encoding.UTF8.GetBytes(json);
-        foreach (var (id, ws) in _telemetryClients)
+        foreach (var (id, entry) in _telemetryClients)
         {
-            if (ws.State != WebSocketState.Open)
+            if (entry.Socket.State != WebSocketState.Open)
             {
                 _telemetryClients.TryRemove(id, out _);
                 continue;
             }
+            bool acquired = false;
             try
             {
-                await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                await entry.Lock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                acquired = true;
+                if (entry.Socket.State == WebSocketState.Open)
+                {
+                    await entry.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                }
             }
             catch
             {
                 _telemetryClients.TryRemove(id, out _);
+            }
+            finally
+            {
+                if (acquired) entry.Lock.Release();
             }
         }
     }
@@ -119,9 +134,10 @@ public sealed class WebSocketServerHost : IDisposable
     private async Task HandleWebSocketClientAsync(WebSocket ws, string remoteIp, bool isDriving, CancellationToken ct)
     {
         var id = Guid.NewGuid();
+        var sendLock = new SemaphoreSlim(1, 1);
         if (!isDriving)
         {
-            _telemetryClients[id] = ws;
+            _telemetryClients[id] = (ws, sendLock);
             TelemetryClientConnected?.Invoke();
         }
 
@@ -138,8 +154,13 @@ public sealed class WebSocketServerHost : IDisposable
                     byte[] payload = buffer.AsSpan(0, result.Count).ToArray();
                     BinaryDrivingMessageReceived?.Invoke(payload, remoteIp, async ack =>
                     {
-                        if (ws.State == WebSocketState.Open)
-                            await ws.SendAsync(ack, WebSocketMessageType.Binary, true, CancellationToken.None).ConfigureAwait(false);
+                        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        try
+                        {
+                            if (ws.State == WebSocketState.Open)
+                                await ws.SendAsync(ack, WebSocketMessageType.Binary, true, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        finally { sendLock.Release(); }
                     });
                 }
                 else if (!isDriving && result.MessageType == WebSocketMessageType.Text)
@@ -147,8 +168,13 @@ public sealed class WebSocketServerHost : IDisposable
                     string text = Encoding.UTF8.GetString(buffer, 0, result.Count);
                     TelemetryButtonMessageReceived?.Invoke(text, remoteIp, async reply =>
                     {
-                        if (ws.State == WebSocketState.Open)
-                            await ws.SendAsync(Encoding.UTF8.GetBytes(reply), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        try
+                        {
+                            if (ws.State == WebSocketState.Open)
+                                await ws.SendAsync(Encoding.UTF8.GetBytes(reply), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        finally { sendLock.Release(); }
                     });
                 }
             }
@@ -158,6 +184,7 @@ public sealed class WebSocketServerHost : IDisposable
         {
             _telemetryClients.TryRemove(id, out _);
             try { ws.Dispose(); } catch { }
+            if (isDriving) try { sendLock.Dispose(); } catch { }
         }
     }
 
@@ -179,7 +206,8 @@ public sealed class WebSocketServerHost : IDisposable
         try
         {
             string rawPath = ctx.Request.Url?.AbsolutePath ?? "/";
-            if (rawPath.Equals("/api/dash", StringComparison.OrdinalIgnoreCase) &&
+            if ((rawPath.Equals("/api/dash", StringComparison.OrdinalIgnoreCase) ||
+                 rawPath.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase)) &&
                 ctx.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase))
             {
                 HandlePublishDash(ctx);
@@ -248,6 +276,13 @@ public sealed class WebSocketServerHost : IDisposable
         }
         string id = Guid.NewGuid().ToString("N")[..10];
         _sharedDashboards[id] = body;
+        try { File.WriteAllText(Path.Combine(_dashStoreDir, $"{id}.apexdash"), body, Encoding.UTF8); } catch { }
+
+        if (ctx.Request.Url?.AbsolutePath?.Equals("/api/dash/push", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            string pushEnvelope = $"{{\"v\":1,\"type\":\"dash_push\",\"profile\":{body}}}";
+            _ = BroadcastTelemetryJsonAsync(pushEnvelope);
+        }
 
         string json = $"{{\"id\":\"{id}\",\"url\":\"/api/dash/{id}\"}}";
         byte[] bytes = Encoding.UTF8.GetBytes(json);
@@ -260,7 +295,16 @@ public sealed class WebSocketServerHost : IDisposable
 
     private void HandleGetDash(HttpListenerContext ctx, string id)
     {
-        if (!_sharedDashboards.TryGetValue(id.Trim('/'), out string? body))
+        string cleanId = id.Trim('/');
+        if (!_sharedDashboards.TryGetValue(cleanId, out string? body))
+        {
+            string diskPath = Path.Combine(_dashStoreDir, $"{cleanId}.apexdash");
+            if (File.Exists(diskPath))
+            {
+                try { body = File.ReadAllText(diskPath, Encoding.UTF8); _sharedDashboards[cleanId] = body; } catch { }
+            }
+        }
+        if (body is null)
         {
             ctx.Response.StatusCode = 404;
             ctx.Response.Close();

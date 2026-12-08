@@ -1,14 +1,7 @@
-# Run in an elevated PowerShell prompt (Run as Administrator)
-$rules = @(
-    @{ Name = "ApexDrive UDP 53535 (APEX)"; Protocol = "UDP"; Port = 53535 },
-    @{ Name = "ApexDrive WS 53536 (APEX)"; Protocol = "TCP"; Port = 53536 },
-    @{ Name = "ApexDrive WS 53537 (Telemetry + ButtonBox)"; Protocol = "TCP"; Port = 53537 },
-    @{ Name = "ApexDrive Web Cockpit 5173"; Protocol = "TCP"; Port = 5173 }
-)
-
-foreach ($r in $rules) {
-    netsh advfirewall firewall delete rule name="$($r.Name)" | Out-Null
-    netsh advfirewall firewall add rule name="$($r.Name)" dir=in action=allow protocol=$($r.Protocol) localport=$($r.Port) profile=private
-}
-
-Write-Host "ApexDrive private-profile firewall rules configured."
+# Run as Administrator to allow ApexDrive Windows Companion LAN traffic
+New-NetFirewallRule -DisplayName "ApexDrive Driving UDP (53535)" -Direction Inbound -Protocol UDP -LocalPort 53535 -Action Allow -Profile Private,Public -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName "ApexDrive LAN Discovery UDP (53538)" -Direction Inbound -Protocol UDP -LocalPort 53538 -Action Allow -Profile Private,Public -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName "ApexDrive Driving WebSocket (53536)" -Direction Inbound -Protocol TCP -LocalPort 53536 -Action Allow -Profile Private,Public -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName "ApexDrive ETS2 Telemetry + ButtonBox (53537)" -Direction Inbound -Protocol TCP -LocalPort 53537 -Action Allow -Profile Private,Public -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName "ApexDrive Web Companion Server (5173)" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private,Public -ErrorAction SilentlyContinue
+Write-Host "ApexDrive firewall rules added for ports 53535, 53538 (UDP) and 53536, 53537, 5173 (TCP)."
