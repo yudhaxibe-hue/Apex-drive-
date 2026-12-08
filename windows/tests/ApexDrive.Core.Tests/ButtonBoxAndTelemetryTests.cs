@@ -107,7 +107,7 @@ public sealed class ButtonBoxAndTelemetryTests
             """;
 
         var report = ControlsSiiVerifier.Verify(sii, keymap);
-        Assert.Equal(1, report.MatchedCount);
+        Assert.Equal(2, report.MatchedCount); // ignition_toggle + engine_crank share mix engine
         Assert.Equal(1, report.MismatchCount);
         Assert.Equal(1, report.UnboundCount);
     }

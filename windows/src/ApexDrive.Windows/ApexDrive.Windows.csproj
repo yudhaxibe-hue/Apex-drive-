@@ -16,7 +16,6 @@
   <ItemGroup>
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
-    <PackageReference Include="SCSSdkClient" Version="1.0.15" />
   </ItemGroup>
 
   <ItemGroup>

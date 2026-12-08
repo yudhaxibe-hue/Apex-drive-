@@ -1,123 +1,179 @@
-using System.Reflection;
+using System.Buffers.Binary;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Text;
 using ApexDrive.Core.Protocol;
-using SCSSdkClient;
-using SCSSdkClient.Object;
 
 namespace ApexDrive.Windows.Telemetry;
 
 /// <summary>
-/// Reads RenCloud scs-sdk-plugin shared memory (Local\SCSTelemetry) via SCSSdkClient.
-/// Uses resilient property resolution so minor SCSSdkClient NuGet revisions compile and map cleanly.
+/// Direct pure-.NET reader for RenCloud scs-sdk-plugin shared memory (Local\SCSTelemetry).
+/// Byte offsets match RenCloud scs-telemetry-common.hpp (PLUGIN_REVID 12, 32 KB MMF).
+/// Zero external NuGet dependency required.
 /// </summary>
 public sealed class RenCloudSharedMemoryReader : IDisposable
 {
-    private SCSSdkTelemetry? _sdk;
+    private const string MmfName = "Local\\SCSTelemetry";
+    private const int MmfSize = 32 * 1024;
+
     private readonly object _gate = new();
+    private readonly byte[] _buffer = new byte[MmfSize];
+    private MemoryMappedFile? _mmf;
+    private MemoryMappedViewAccessor? _accessor;
+    private Timer? _pollTimer;
     private Ets2TelemetrySnapshot _latest = new() { SdkActive = false };
 
-    public bool IsConnected => _sdk is not null && !_sdk.Error;
+    public bool IsConnected { get; private set; }
     public string StatusMessage { get; private set; } = "Waiting for Local\\SCSTelemetry";
-
-    public void Start()
-    {
-        try
-        {
-            _sdk = new SCSSdkTelemetry(33);
-            if (_sdk.Error)
-            {
-                StatusMessage = "SCSSdkClient reported initialization error (is scs-telemetry.dll installed?)";
-                return;
-            }
-            _sdk.Data += OnTelemetryData;
-            StatusMessage = "Listening on Local\\SCSTelemetry";
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"SCSSdkTelemetry unavailable: {ex.Message}";
-        }
-    }
 
     public Ets2TelemetrySnapshot LatestSnapshot
     {
         get { lock (_gate) return _latest; }
     }
 
-    private void OnTelemetryData(SCSTelemetry data, bool updated)
+    public void Start()
     {
-        if (!updated || data is null) return;
-        var mapped = MapFromSdk(data);
-        lock (_gate)
-        {
-            _latest = mapped;
-        }
-        StatusMessage = mapped.SdkActive
-            ? $"Live ({mapped.GameName}) — {mapped.SpeedKmh:F0} km/h"
-            : "ETS2 running / waiting for SDK active";
+        Stop();
+        _pollTimer = new Timer(_ => PollSharedMemory(), null, 0, 33);
     }
 
-    private static Ets2TelemetrySnapshot MapFromSdk(SCSTelemetry data)
+    public void Stop()
     {
-        bool sdkActive = data.SdkActive;
-        bool paused = data.Paused;
-        string gameName = data.Game.ToString();
+        _pollTimer?.Dispose();
+        _pollTimer = null;
+        DisposeMapping();
+    }
 
-        object? common = GetProp(data, "CommonValues");
-        object? truck = GetProp(data, "TruckValues");
-        object? truckConst = GetProp(truck, "ConstantsValues");
-        object? truckCurr = GetProp(truck, "CurrentValues");
-        object? dash = GetProp(truckCurr, "DashboardValues");
-        object? motor = GetProp(truckCurr, "MotorValues");
-        object? gearVals = GetProp(motor, "GearValues");
-        object? brakeVals = GetProp(motor, "BrakeValues");
-        object? lights = GetProp(truckCurr, "LightsValues");
-        object? warn = GetProp(dash, "WarningValues");
-        object? damage = GetProp(truckCurr, "DamageValues");
-        object? cap = GetProp(truckConst, "CapacityValues");
-        object? motorConst = GetProp(truckConst, "MotorValues");
-        object? fuelVal = GetProp(dash, "FuelValue");
-        object? adBlueVal = GetProp(dash, "AdBlueValue") ?? GetProp(dash, "AdBlue");
+    private void PollSharedMemory()
+    {
+        try
+        {
+            if (_accessor is null)
+            {
+                _mmf = MemoryMappedFile.OpenExisting(MmfName, MemoryMappedFileRights.Read);
+                _accessor = _mmf.CreateViewAccessor(0, MmfSize, MemoryMappedFileAccess.Read);
+                IsConnected = true;
+            }
 
-        object? nav = GetProp(data, "NavigationValues");
-        object? job = GetProp(data, "JobValues");
-        object? cargo = GetProp(job, "CargoValues");
-        object? trailer0 = GetFirstTrailer(GetProp(data, "TrailerValues"));
-        object? trailerDmg = GetProp(trailer0, "DamageValues");
+            _accessor.ReadArray(0, _buffer, 0, MmfSize);
+            var mapped = ParseTelemetryMap(_buffer);
+            lock (_gate)
+            {
+                _latest = mapped;
+            }
+            StatusMessage = mapped.SdkActive
+                ? $"Live ({mapped.GameName}) — {mapped.SpeedKmh:F0} km/h"
+                : "ETS2 shared memory open / waiting for SDK active";
+        }
+        catch (FileNotFoundException)
+        {
+            IsConnected = false;
+            DisposeMapping();
+            lock (_gate) { _latest = new Ets2TelemetrySnapshot { SdkActive = false }; }
+            StatusMessage = "Waiting for Local\\SCSTelemetry (start ETS2 with scs-telemetry.dll)";
+        }
+        catch (Exception ex)
+        {
+            IsConnected = false;
+            DisposeMapping();
+            StatusMessage = $"Shared memory read paused: {ex.Message}";
+        }
+    }
 
-        float speedMps = ReadFloat(dash, "Speed");
-        float rpm = ReadFloat(dash, "RPM");
-        float rpmMax = MathF.Max(1500f, ReadFloat(motorConst, "EngineRpmMax"));
-        int gearDash = ReadInt(dash, "GearDashboards");
-        int gearRaw = ReadInt(gearVals, "Selected");
-        float fuelLiters = ReadFloat(fuelVal, "Amount");
-        float fuelCap = MathF.Max(1f, ReadFloat(cap, "Fuel"));
-        float fuelRange = ReadFloat(fuelVal, "Range");
-        float fuelAvg = ReadFloat(fuelVal, "AverageConsumption");
-        float cruiseMps = ReadFloat(dash, "CruiseControlSpeed");
+    public static Ets2TelemetrySnapshot ParseTelemetryMap(ReadOnlySpan<byte> b)
+    {
+        if (b.Length < 6200) return new Ets2TelemetrySnapshot { SdkActive = false };
 
-        float wearEngine = ReadFloat(damage, "Engine");
-        float wearTrans = ReadFloat(damage, "Transmission");
-        float wearCabin = ReadFloat(damage, "Cabin");
-        float wearChassis = ReadFloat(damage, "Chassis");
-        float wearWheels = ReadFloat(damage, "WheelsAvg", "Wheels");
+        bool sdkActive = b[0] != 0;
+        bool paused = b[4] != 0;
+        uint gameId = ReadUInt32(b, 52);
+        string gameName = gameId == 2 ? "ATS" : "ETS2";
+
+        uint timeAbs = ReadUInt32(b, 64);
+        uint retarderBrake = ReadUInt32(b, 108);
+        int restStop = ReadInt32(b, 500);
+        int gearRaw = ReadInt32(b, 504);
+        int gearDash = ReadInt32(b, 508);
+
+        float fuelCap = MathF.Max(1f, ReadFloat(b, 704));
+        float adblueCap = MathF.Max(1f, ReadFloat(b, 712));
+        float rpmMax = MathF.Max(1500f, ReadFloat(b, 740));
+        float cargoMass = ReadFloat(b, 748);
+
+        float speedMps = ReadFloat(b, 948);
+        float rpm = ReadFloat(b, 952);
+        float cruiseMps = ReadFloat(b, 988);
+        float airPsi = ReadFloat(b, 992);
+        float fuel = ReadFloat(b, 1000);
+        float fuelAvg = ReadFloat(b, 1004);
+        float fuelRange = ReadFloat(b, 1008);
+        float adblue = ReadFloat(b, 1012);
+        float oilPsi = ReadFloat(b, 1016);
+        float oilTempC = ReadFloat(b, 1020);
+        float waterTempC = ReadFloat(b, 1024);
+        float battV = ReadFloat(b, 1028);
+
+        float wearEngine = ReadFloat(b, 1036);
+        float wearTrans = ReadFloat(b, 1040);
+        float wearCabin = ReadFloat(b, 1044);
+        float wearChassis = ReadFloat(b, 1048);
+        float wearWheels = ReadFloat(b, 1052);
         float maxTruckWear = MathF.Max(MathF.Max(wearEngine, wearTrans), MathF.Max(wearCabin, MathF.Max(wearChassis, wearWheels))) * 100f;
 
-        float trailerWear = MathF.Max(ReadFloat(trailerDmg, "Cargo"), ReadFloat(trailerDmg, "Chassis")) * 100f;
+        float routeDistM = ReadFloat(b, 1060);
+        float routeTimeSec = ReadFloat(b, 1064);
+        float speedLimitMps = ReadFloat(b, 1068);
 
-        string cargoName = ReadString(cargo, "Name");
-        float navDistM = ReadFloat(nav, "NavigationDistance", "EstimatedDistance");
-        float navTimeS = ReadFloat(nav, "NavigationTime", "EstimatedTime");
+        bool parkBrake = b[1566] != 0;
+        bool motorBrake = b[1567] != 0;
+        bool airWarn = b[1568] != 0;
+        bool airEmerg = b[1569] != 0;
+        bool fuelWarn = b[1570] != 0;
+        bool adblueWarn = b[1571] != 0;
+        bool oilWarn = b[1572] != 0;
+        bool waterWarn = b[1573] != 0;
+        bool battWarn = b[1574] != 0;
+        bool electricOn = b[1575] != 0;
+        bool engineOn = b[1576] != 0;
+        bool wipersOn = b[1577] != 0;
+        bool blinkLAct = b[1578] != 0;
+        bool blinkRAct = b[1579] != 0;
+        bool blinkLOn = b[1580] != 0;
+        bool blinkROn = b[1581] != 0;
+        bool lightPark = b[1582] != 0;
+        bool lightLow = b[1583] != 0;
+        bool lightHigh = b[1584] != 0;
+        bool lightBeacon = b[1585] != 0;
+        bool lightHazard = b[1588] != 0 || (blinkLAct && blinkRAct);
+        bool cruiseOn = b[1589] != 0;
+        bool diffLock = b[1608] != 0;
+        bool liftAxle = b[1609] != 0;
+        bool trailerLiftAxle = b[1611] != 0;
+
+        string cargoName = ReadFixedCString(b, 2620, 64);
+        string cityDst = ReadFixedCString(b, 2748, 64);
+        string compDst = ReadFixedCString(b, 2876, 64);
+        string citySrc = ReadFixedCString(b, 3004, 64);
+        string compSrc = ReadFixedCString(b, 3132, 64);
+        bool onJob = b[4300] != 0;
+
+        bool trailerAttached = b[6080] != 0;
+        float trlCargoDmg = ReadFloat(b, 6152);
+        float trlChassisDmg = ReadFloat(b, 6156);
+        float trlBodyDmg = ReadFloat(b, 6164);
+        float trailerWear = MathF.Max(trlCargoDmg, MathF.Max(trlChassisDmg, trlBodyDmg)) * 100f;
 
         return new Ets2TelemetrySnapshot
         {
             SdkActive = sdkActive,
             Paused = paused,
-            GameName = string.IsNullOrWhiteSpace(gameName) ? "ETS2" : gameName,
-            GameTimeMinutes = (uint)Math.Max(0, ReadInt(common, "GameTime")),
-            NextRestStopMinutes = ReadInt(common, "NextRestStop"),
+            GameName = gameName,
+            GameTimeMinutes = timeAbs,
+            NextRestStopMinutes = restStop,
             SpeedMps = speedMps,
             SpeedKmh = speedMps * 3.6f,
             SpeedMph = speedMps * 2.23694f,
-            SpeedLimitKmh = ReadFloat(nav, "SpeedLimit") * 3.6f,
+            SpeedLimitKmh = speedLimitMps * 3.6f,
             Rpm = rpm,
             RpmMax = rpmMax,
             RpmRedline = rpm >= rpmMax * 0.88f,
@@ -125,120 +181,91 @@ public sealed class RenCloudSharedMemoryReader : IDisposable
             GearRaw = gearRaw,
             GearLabel = Ets2TelemetrySnapshot.FormatGearLabel(gearDash),
             RangeText = gearDash > 6 ? "HIGH" : (gearDash > 0 ? "LOW" : (gearDash < 0 ? "REV" : "NEUT")),
-            CruiseControlOn = ReadBool(dash, "CruiseControl"),
+            CruiseControlOn = cruiseOn,
             CruiseControlKmh = cruiseMps * 3.6f,
-            FuelLiters = fuelLiters,
+            FuelLiters = fuel,
             FuelCapacity = fuelCap,
-            FuelPercent = Math.Clamp((fuelLiters / fuelCap) * 100f, 0f, 100f),
+            FuelPercent = Math.Clamp((fuel / fuelCap) * 100f, 0f, 100f),
             FuelRangeKm = fuelRange,
             FuelAvgConsumptionLPerKm = fuelAvg,
-            FuelWarning = ReadBool(warn, "FuelW", "Fuel"),
-            AirPressurePsi = ReadFloat(warn, "AirPressure"),
-            AirPressureWarning = ReadBool(warn, "AirPressureWarning"),
-            AirPressureEmergency = ReadBool(warn, "AirPressureEmergency"),
-            OilPressurePsi = ReadFloat(dash, "OilPressure"),
-            OilPressureWarning = ReadBool(warn, "OilPressure"),
-            OilTempC = ReadFloat(dash, "OilTemperature"),
-            WaterTempC = ReadFloat(dash, "WaterTemperature"),
-            WaterTempWarning = ReadBool(warn, "WaterTemperature"),
-            BatteryVoltage = ReadFloat(dash, "BatteryVoltage"),
-            BatteryWarning = ReadBool(warn, "BatteryVoltage"),
-            AdBlueLiters = adBlueVal is float f ? f : ReadFloat(dash, "AdBlue"),
-            AdBlueCapacity = MathF.Max(1f, ReadFloat(cap, "AdBlue")),
-            AdBlueWarning = ReadBool(warn, "AdBlue"),
-            ParkingBrake = ReadBool(brakeVals, "ParkingBrake"),
-            MotorBrake = ReadBool(brakeVals, "MotorBrake"),
-            RetarderLevel = (uint)Math.Max(0, ReadInt(brakeVals, "RetarderLevel")),
-            ElectricOn = ReadBool(truckCurr, "ElectricEnabled"),
-            EngineOn = ReadBool(truckCurr, "EngineEnabled"),
-            BlinkerLeftActive = ReadBool(lights, "BlinkerLeftActive"),
-            BlinkerRightActive = ReadBool(lights, "BlinkerRightActive"),
-            BlinkerLeftOn = ReadBool(lights, "BlinkerLeftOn"),
-            BlinkerRightOn = ReadBool(lights, "BlinkerRightOn"),
-            LightsHazard = ReadBool(lights, "HazardWarningLights") || (ReadBool(lights, "BlinkerLeftActive") && ReadBool(lights, "BlinkerRightActive")),
-            LightsParking = ReadBool(lights, "Parking"),
-            LightsBeamLow = ReadBool(lights, "BeamLow"),
-            LightsBeamHigh = ReadBool(lights, "BeamHigh"),
-            LightsBeacon = ReadBool(lights, "Beacon"),
-            DifferentialLock = ReadBool(truckCurr, "DifferentialLock"),
-            LiftAxle = ReadBool(truckCurr, "LiftAxle"),
-            TrailerLiftAxle = ReadBool(truckCurr, "TrailerLiftAxle"),
-            WipersOn = ReadBool(dash, "Wipers"),
+            FuelWarning = fuelWarn,
+            AirPressurePsi = airPsi,
+            AirPressureWarning = airWarn,
+            AirPressureEmergency = airEmerg,
+            OilPressurePsi = oilPsi,
+            OilPressureWarning = oilWarn,
+            OilTempC = oilTempC,
+            WaterTempC = waterTempC,
+            WaterTempWarning = waterWarn,
+            BatteryVoltage = battV,
+            BatteryWarning = battWarn,
+            AdBlueLiters = adblue,
+            AdBlueCapacity = adblueCap,
+            AdBlueWarning = adblueWarn,
+            ParkingBrake = parkBrake,
+            MotorBrake = motorBrake,
+            RetarderLevel = retarderBrake,
+            ElectricOn = electricOn,
+            EngineOn = engineOn,
+            BlinkerLeftActive = blinkLAct,
+            BlinkerRightActive = blinkRAct,
+            BlinkerLeftOn = blinkLOn,
+            BlinkerRightOn = blinkROn,
+            LightsHazard = lightHazard,
+            LightsParking = lightPark,
+            LightsBeamLow = lightLow,
+            LightsBeamHigh = lightHigh,
+            LightsBeacon = lightBeacon,
+            DifferentialLock = diffLock,
+            LiftAxle = liftAxle,
+            TrailerLiftAxle = trailerLiftAxle,
+            WipersOn = wipersOn,
             WindowsExposed = false,
-            TrailerAttached = ReadBool(trailer0, "Attached"),
-            JobActive = !string.IsNullOrWhiteSpace(cargoName),
+            TrailerAttached = trailerAttached,
+            JobActive = onJob || !string.IsNullOrWhiteSpace(cargoName),
             CargoName = cargoName,
-            CargoMassKg = ReadFloat(cargo, "Mass"),
-            SourceCity = ReadString(job, "CitySource"),
-            SourceCompany = ReadString(job, "CompanySource"),
-            DestCity = ReadString(job, "CityDestination"),
-            DestCompany = ReadString(job, "CompanyDestination"),
-            NavDistanceKm = navDistM / 1000f,
-            NavEtaMinutes = navTimeS / 60f,
+            CargoMassKg = cargoMass,
+            SourceCity = citySrc,
+            SourceCompany = compSrc,
+            DestCity = cityDst,
+            DestCompany = compDst,
+            NavDistanceKm = routeDistM / 1000f,
+            NavEtaMinutes = routeTimeSec / 60f,
             TruckWearMaxPct = maxTruckWear,
             TrailerWearPct = trailerWear
         };
     }
 
-    private static object? GetFirstTrailer(object? trailersObj)
+    private static float ReadFloat(ReadOnlySpan<byte> b, int offset)
     {
-        if (trailersObj is Array arr && arr.Length > 0) return arr.GetValue(0);
-        return null;
+        float v = BinaryPrimitives.ReadSingleLittleEndian(b.Slice(offset, 4));
+        return float.IsFinite(v) ? v : 0f;
     }
 
-    private static object? GetProp(object? target, params string[] names)
+    private static int ReadInt32(ReadOnlySpan<byte> b, int offset) =>
+        BinaryPrimitives.ReadInt32LittleEndian(b.Slice(offset, 4));
+
+    private static uint ReadUInt32(ReadOnlySpan<byte> b, int offset) =>
+        BinaryPrimitives.ReadUInt32LittleEndian(b.Slice(offset, 4));
+
+    private static string ReadFixedCString(ReadOnlySpan<byte> b, int offset, int maxLen)
     {
-        if (target is null) return null;
-        var type = target.GetType();
-        foreach (string name in names)
-        {
-            var prop = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
-            if (prop is not null) return prop.GetValue(target);
-            var field = type.GetField(name, BindingFlags.Public | BindingFlags.Instance);
-            if (field is not null) return field.GetValue(target);
-        }
-        return null;
+        var slice = b.Slice(offset, maxLen);
+        int zeroIdx = slice.IndexOf((byte)0);
+        if (zeroIdx >= 0) slice = slice.Slice(0, zeroIdx);
+        return Encoding.UTF8.GetString(slice).Trim();
     }
 
-    private static float ReadFloat(object? target, params string[] names)
+    private void DisposeMapping()
     {
-        object? val = GetProp(target, names);
-        if (val is null) return 0f;
-        if (val is float f) return float.IsFinite(f) ? f : 0f;
-        if (val is double d) return double.IsFinite(d) ? (float)d : 0f;
-        object? nested = GetProp(val, "Value", "Kph", "Mps");
-        if (nested is float nf) return float.IsFinite(nf) ? nf : 0f;
-        if (nested is double nd) return double.IsFinite(nd) ? (float)nd : 0f;
-        return 0f;
-    }
-
-    private static int ReadInt(object? target, params string[] names)
-    {
-        object? val = GetProp(target, names);
-        if (val is null) return 0;
-        if (val is int i) return i;
-        if (val is uint u) return (int)u;
-        object? nested = GetProp(val, "Value");
-        if (nested is int ni) return ni;
-        if (nested is uint nu) return (int)nu;
-        return 0;
-    }
-
-    private static bool ReadBool(object? target, params string[] names)
-    {
-        object? val = GetProp(target, names);
-        return val is bool b && b;
-    }
-
-    private static string ReadString(object? target, params string[] names)
-    {
-        object? val = GetProp(target, names);
-        return val?.ToString() ?? "";
+        try { _accessor?.Dispose(); } catch { }
+        try { _mmf?.Dispose(); } catch { }
+        _accessor = null;
+        _mmf = null;
     }
 
     public void Dispose()
     {
-        try { _sdk?.Dispose(); } catch { }
-        _sdk = null;
+        Stop();
     }
 }

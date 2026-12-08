@@ -23,7 +23,7 @@ jobs:
       - name: Build Web Cockpit (web/dist)
         run: |
           npm --prefix web ci
-          npm --prefix web test || node --test web/test/apexdash-schema.test.js web/test/units.test.js web/test/editor-grid.test.js web/test/ets2-cockpit.test.js web/test/widgets-and-sharing.test.js
+          node --test web/test/apexdash-schema.test.js web/test/units.test.js web/test/editor-grid.test.js web/test/ets2-cockpit.test.js web/test/widgets-and-sharing.test.js
           npm --prefix web run build
 
       - uses: actions/setup-dotnet@v4
@@ -63,7 +63,7 @@ jobs:
 
   build-macos:
     name: macOS Installer (.dmg & .pkg)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
