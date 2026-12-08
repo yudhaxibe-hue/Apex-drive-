@@ -37,6 +37,7 @@ import com.apexdrive.core.model.SpeedUnit
 import com.apexdrive.core.model.TempUnit
 import com.apexdrive.core.model.UnitPreferences
 import com.apexdrive.core.steering.ResponseCurveType
+import com.apexdrive.core.steering.SimSteeringPresets
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
@@ -114,6 +115,7 @@ fun SteeringSettingsScreen(
     var hapticLockThud by remember { mutableStateOf(hapticSettings.steeringLockThudEnabled) }
     var hapticPedals by remember { mutableStateOf(hapticSettings.pedalHapticsEnabled) }
     var hapticControls by remember { mutableStateOf(hapticSettings.controlsHapticsEnabled) }
+    var hapticRoadRumble by remember { mutableStateOf(hapticSettings.roadRumbleHapticsEnabled) }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -190,7 +192,8 @@ fun SteeringSettingsScreen(
                                     steeringCenterNotchEnabled = hapticCenterNotch,
                                     steeringLockThudEnabled = hapticLockThud,
                                     pedalHapticsEnabled = hapticPedals,
-                                    controlsHapticsEnabled = hapticControls
+                                    controlsHapticsEnabled = hapticControls,
+                                    roadRumbleHapticsEnabled = hapticRoadRumble
                                 ),
                                 secondaryVisible,
                                 hostInput.trim(),
@@ -362,6 +365,27 @@ fun SteeringSettingsScreen(
                                 }
                             }
 
+                            SettingsCard("Simulator Steering Presets") {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                ) {
+                                    SimSteeringPresets.all.forEach { preset ->
+                                        val isCurrent = curveType == preset.settings.responseCurve &&
+                                            kotlin.math.abs(maxAngle - preset.settings.maxAngleDegrees) < 1f
+                                        SelectablePill(preset.title, isCurrent) {
+                                            maxAngle = preset.settings.maxAngleDegrees
+                                            curveType = preset.settings.responseCurve
+                                            adaptRatio20 = preset.settings.adaptRatioAt20Percent
+                                            speedAdaptiveDamping = preset.settings.speedAdaptiveDamping
+                                            smoothingMs = preset.settings.smoothingTimeConstantSeconds * 1000f
+                                        }
+                                    }
+                                }
+                            }
+
                             SettingsCard("180° ETS2 Adaptive Steering Curve") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     SelectablePill("ETS2 180° Adapt", curveType == ResponseCurveType.ETS2_ADAPT, Modifier.weight(1f)) {
@@ -455,6 +479,7 @@ fun SteeringSettingsScreen(
                                 ToggleSetting("Full-Lock Bumper Thud", hapticLockThud) { hapticLockThud = it }
                                 ToggleSetting("Pedal Micro-Rumble", hapticPedals) { hapticPedals = it }
                                 ToggleSetting("Switch & Paddle Detent", hapticControls) { hapticControls = it }
+                                ToggleSetting("Road Speed & Redline Rumble", hapticRoadRumble) { hapticRoadRumble = it }
                             }
                         }
 

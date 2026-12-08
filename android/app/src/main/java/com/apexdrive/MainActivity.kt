@@ -145,7 +145,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             steeringCenterNotchEnabled = prefs.getBoolean("haptic_center_notch", true),
             steeringLockThudEnabled = prefs.getBoolean("haptic_lock_thud", true),
             pedalHapticsEnabled = prefs.getBoolean("haptic_pedals", true),
-            controlsHapticsEnabled = prefs.getBoolean("haptic_controls", true)
+            controlsHapticsEnabled = prefs.getBoolean("haptic_controls", true),
+            roadRumbleHapticsEnabled = prefs.getBoolean("haptic_road_rumble", true)
         )
         showSecondaryControlsState.value = prefs.getBoolean("show_secondary", true)
         showOnboardingState.value = !prefs.getBoolean("onboarding_done_v2", false)
@@ -217,6 +218,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     while (isActive) {
                         udpSender.sendState(latestControllerState, latestSecondaryState)
                         delay(16L)
+                    }
+                }
+
+                val ets2Telemetry by ets2Client.telemetry.collectAsState()
+                LaunchedEffect(ets2Telemetry.speedMps, ets2Telemetry.rpm, ets2Telemetry.sdkActive) {
+                    if (ets2Telemetry.sdkActive && !ets2Telemetry.paused) {
+                        hapticManager.onTelemetryPulse(
+                            speedKmh = ets2Telemetry.speedMps * 3.6f,
+                            rpm = ets2Telemetry.rpm,
+                            rpmMax = ets2Telemetry.rpmMax
+                        )
                     }
                 }
 
@@ -335,6 +347,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                 .putBoolean("haptic_lock_thud", newHaptic.steeringLockThudEnabled)
                                 .putBoolean("haptic_pedals", newHaptic.pedalHapticsEnabled)
                                 .putBoolean("haptic_controls", newHaptic.controlsHapticsEnabled)
+                                .putBoolean("haptic_road_rumble", newHaptic.roadRumbleHapticsEnabled)
                                 .putBoolean("show_secondary", newShowSecondary)
                                 .apply()
 

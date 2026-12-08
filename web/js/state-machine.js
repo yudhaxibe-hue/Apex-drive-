@@ -75,6 +75,17 @@ export class ControllerStateMachine {
                 this.indicatorBlinkOn = false;
             }
         }, 400); // 75-80 blinks per minute (automotive standard SAE J590)
+        if (typeof this.blinkInterval?.unref === 'function') {
+            this.blinkInterval.unref();
+        }
+    }
+
+    destroy() {
+        if (this.blinkInterval) {
+            clearInterval(this.blinkInterval);
+            this.blinkInterval = null;
+        }
+        this.listeners.clear();
     }
 
     // --- Turn Indicators (Strict Mutual Exclusion) ---

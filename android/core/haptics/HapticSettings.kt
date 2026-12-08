@@ -11,5 +11,6 @@ data class HapticSettings(
     val steeringCenterNotchEnabled: Boolean = true,
     val steeringLockThudEnabled: Boolean = true,
     val pedalHapticsEnabled: Boolean = true,
-    val controlsHapticsEnabled: Boolean = true
+    val controlsHapticsEnabled: Boolean = true,
+    val roadRumbleHapticsEnabled: Boolean = true
 )

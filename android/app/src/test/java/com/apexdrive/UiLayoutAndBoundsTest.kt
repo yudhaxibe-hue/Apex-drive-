@@ -143,7 +143,8 @@ class UiLayoutAndBoundsTest {
         }
         composeRule.onNodeWithText("Connection & QR").assertIsDisplayed()
         composeRule.onNodeWithText("Steering & 180° Adapt").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("ETS2 180° Adapt").assertIsDisplayed()
+        composeRule.onAllNodesWithText("ETS2 180° Adapt")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Assetto Corsa Track").assertIsDisplayed()
         composeRule.onNodeWithText("Pedals & Haptics").performClick()
         composeRule.onNodeWithText("Updates & ETS2").performClick()
     }

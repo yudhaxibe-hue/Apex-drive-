@@ -17,6 +17,65 @@ enum class SteeringInputMode(val label: String) {
     STEER_BUTTONS("Steer Buttons")
 }
 
+data class SimSteeringPreset(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val settings: SteeringSettings
+)
+
+object SimSteeringPresets {
+    val all: List<SimSteeringPreset> = listOf(
+        SimSteeringPreset(
+            id = "ets2_180",
+            title = "ETS2 180° Adapt",
+            subtitle = "±90° lock · 20% -> 40% curve",
+            settings = SteeringSettings(
+                maxAngleDegrees = 90.0f,
+                responseCurve = ResponseCurveType.ETS2_ADAPT,
+                adaptRatioAt20Percent = 0.40f,
+                speedAdaptiveDamping = true,
+                smoothingTimeConstantSeconds = 0.035f
+            )
+        ),
+        SimSteeringPreset(
+            id = "ats_highway",
+            title = "ATS Highway",
+            subtitle = "±110° lock · calm center",
+            settings = SteeringSettings(
+                maxAngleDegrees = 110.0f,
+                responseCurve = ResponseCurveType.ETS2_ADAPT,
+                adaptRatioAt20Percent = 0.30f,
+                speedAdaptiveDamping = true,
+                smoothingTimeConstantSeconds = 0.045f
+            )
+        ),
+        SimSteeringPreset(
+            id = "ac_track",
+            title = "Assetto Corsa Track",
+            subtitle = "±65° lock · 1:1 linear precision",
+            settings = SteeringSettings(
+                maxAngleDegrees = 65.0f,
+                responseCurve = ResponseCurveType.LINEAR,
+                speedAdaptiveDamping = false,
+                smoothingTimeConstantSeconds = 0.020f
+            )
+        ),
+        SimSteeringPreset(
+            id = "beamng_rally",
+            title = "BeamNG Rally",
+            subtitle = "±80° lock · progressive snap",
+            settings = SteeringSettings(
+                maxAngleDegrees = 80.0f,
+                responseCurve = ResponseCurveType.PROGRESSIVE,
+                progressiveExponent = 1.45f,
+                speedAdaptiveDamping = false,
+                smoothingTimeConstantSeconds = 0.025f
+            )
+        )
+    )
+}
+
 data class SteeringSettings(
     val inputMode: SteeringInputMode = SteeringInputMode.GYRO,
     val maxAngleDegrees: Float = 90.0f, // 180° total lock (±90° handheld) default for easy control

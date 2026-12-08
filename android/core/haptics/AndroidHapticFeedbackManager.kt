@@ -29,6 +29,7 @@ interface HapticFeedbackController {
     fun onPedalUpdated(pedalId: HapticPedalId, effectiveValue: Float, isTouching: Boolean)
     fun triggerMechanicalControl(control: MechanicalControlType, changed: Boolean = true)
     fun triggerTactileControl(control: TactileControlType)
+    fun onTelemetryPulse(speedKmh: Float, rpm: Float, rpmMax: Float) {}
     fun resetOnCalibration()
     fun pauseAndCancel()
     fun release()
@@ -81,6 +82,8 @@ class AndroidHapticFeedbackManager(
     private var activePriority: HapticPriority = HapticPriority.LOW
     @Volatile
     private var activeEffectUntilElapsedMs: Long = 0L
+    @Volatile
+    private var lastTelemetryPulseMs: Long = 0L
 
     override fun updateSettings(newSettings: HapticSettings) {
         synchronized(engineLock) {
@@ -157,6 +160,23 @@ class AndroidHapticFeedbackManager(
         synchronized(engineLock) {
             engine.resetSteeringTracking()
         }
+    }
+
+    override fun onTelemetryPulse(speedKmh: Float, rpm: Float, rpmMax: Float) {
+        val (enabled, roadEnabled) = synchronized(engineLock) {
+            engine.settings.enabled to engine.settings.roadRumbleHapticsEnabled
+        }
+        if (!enabled || !roadEnabled || !hasHardwareVibrator) return
+        val now = SystemClock.elapsedRealtime()
+        val redlineRatio = if (rpmMax > 100f) rpm / rpmMax else 0f
+        val isRedline = redlineRatio >= 0.88f
+        val isHighwayTexture = speedKmh >= 85f
+        if (!isRedline && !isHighwayTexture) return
+        val cooldownMs = if (isRedline) 120L else 260L
+        if (now - lastTelemetryPulseMs < cooldownMs) return
+        lastTelemetryPulseMs = now
+        val amp = if (isRedline) 135 else 58
+        dispatchAsync(HapticEffect.SteeringAngleTick(angleDegrees = speedKmh, durationMs = 7, amplitude = amp))
     }
 
     override fun pauseAndCancel() {

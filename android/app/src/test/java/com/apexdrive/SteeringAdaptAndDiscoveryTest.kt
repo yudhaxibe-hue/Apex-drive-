@@ -3,6 +3,7 @@ package com.apexdrive
 import com.apexdrive.core.model.Ets2KeymapCatalog
 import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.ResponseCurveType
+import com.apexdrive.core.steering.SimSteeringPresets
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
@@ -88,6 +89,15 @@ class SteeringAdaptAndDiscoveryTest {
             assertNotNull(Ets2VectorIcons.iconFor(act.actionId))
             assertTrue("${act.actionId} label contains non-ASCII/emoji: ${act.label}", act.label.all { it.code < 128 })
         }
+    }
+
+    @Test
+    fun testSimSteeringPresetsCoverTruckTrackAndRally() {
+        assertEquals(4, SimSteeringPresets.all.size)
+        val ets2 = SimSteeringPresets.all.first { it.id == "ets2_180" }.settings
+        assertEquals(90f, ets2.maxAngleDegrees, 0.01f)
+        assertEquals(ResponseCurveType.ETS2_ADAPT, ets2.responseCurve)
+        assertEquals(0.40f, ets2.adaptRatioAt20Percent, 0.001f)
     }
 
     private fun SteeringEngine.evaluateCurveValueForTest(x: Float): Float =
