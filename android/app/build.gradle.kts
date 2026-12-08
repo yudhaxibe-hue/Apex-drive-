@@ -20,8 +20,8 @@ val hasReleaseSigning = !envKeystorePath.isNullOrBlank() &&
     !envKeyPass.isNullOrBlank() &&
     rootProject.file(envKeystorePath).exists()
 
-val versionNameProp = (project.findProperty("VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "2.1.0"
-val versionCodeProp = (project.findProperty("VERSION_CODE") as? String)?.toIntOrNull() ?: 20100
+val versionNameProp = (project.findProperty("VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "2.1.1"
+val versionCodeProp = (project.findProperty("VERSION_CODE") as? String)?.toIntOrNull() ?: 20101
 
 android {
     namespace = "com.apexdrive"

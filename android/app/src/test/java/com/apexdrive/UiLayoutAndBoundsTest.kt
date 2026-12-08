@@ -30,6 +30,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -311,5 +312,14 @@ class UiLayoutAndBoundsTest {
     @Test
     fun shellWrappedHybridModeZeroOverlapAndMinTargets820x369() {
         checkShellHybridBounds(820.dp, 369.dp)
+    }
+
+    @Test
+    fun mainActivityLaunchesWithoutCrash() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertNotNull(activity)
+        assertFalse(activity.isFinishing)
+        controller.pause().stop().destroy()
     }
 }
