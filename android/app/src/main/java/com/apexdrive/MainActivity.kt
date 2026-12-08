@@ -24,8 +24,9 @@ import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringSettings
+import com.apexdrive.core.transport.Ets2TelemetryClient
 import com.apexdrive.core.transport.UdpSender
-import com.apexdrive.feature.controller.DashboardCockpitScreen
+import com.apexdrive.feature.ets2.ApexDriveShellScreen
 import com.apexdrive.feature.settings.SteeringSettingsScreen
 
 class MainActivity : ComponentActivity(), SensorEventListener {
@@ -35,6 +36,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var rotationSensor: Sensor? = null
     private val steeringEngine = SteeringEngine()
     private lateinit var udpSender: UdpSender
+    private lateinit var ets2Client: Ets2TelemetryClient
+    private lateinit var dashLayoutStore: ApexDashLayoutStore
 
     // Live sensor & cockpit UI states observed by Compose
     private val rawOrientationState = mutableStateOf(Quaternion.IDENTITY)
@@ -60,6 +63,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val initialHost = prefs.getString("target_host", "10.167.84.208") ?: "10.167.84.208"
         val initialPort = prefs.getInt("target_port", 53535).coerceIn(1024, 65535)
         udpSender = UdpSender(initialHost, initialPort)
+        ets2Client = Ets2TelemetryClient(initialHost, 53537) { udpSender.getSessionId() }
+        dashLayoutStore = ApexDashLayoutStore(this)
 
         steeringEngine.settings = SteeringSettings(
             maxAngleDegrees = prefs.getFloat("steer_max_angle", 45.0f),
@@ -121,10 +126,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val pauseToken by remember { lifecyclePauseTokenState }
             var settingsCalTick by remember { mutableIntStateOf(0) }
 
-            DashboardCockpitScreen(
+            ApexDriveShellScreen(
                 steeringEngine = steeringEngine,
                 currentRawOrientation = rawOrientation,
-                isConnectedToMac = telemetry.isConnected,
+                isConnectedToPc = telemetry.isConnected,
                 targetHost = telemetry.targetHost,
                 latencyMs = telemetry.rttMs,
                 steeringSettings = steeringSettingsState,
@@ -134,6 +139,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 lifecyclePauseToken = pauseToken,
                 externalCalibrationTick = settingsCalTick,
                 hapticController = hapticManager,
+                ets2Client = ets2Client,
+                layoutStore = dashLayoutStore,
                 onStateUpdated = { state, secondary ->
                     lastTransmittedState = state
                     lastSecondaryState = secondary
@@ -192,6 +199,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
                         if (targetHost != udpSender.getTargetHost() || targetPort != udpSender.getTargetPort()) {
                             udpSender.reconnect(targetHost, targetPort)
+                            ets2Client.setHost(targetHost)
                         }
                     },
                     onDismiss = { isSettingsOpen = false }
@@ -244,6 +252,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     override fun onDestroy() {
         super.onDestroy()
         hapticManager.release()
+        ets2Client.close()
         udpSender.close()
     }
 

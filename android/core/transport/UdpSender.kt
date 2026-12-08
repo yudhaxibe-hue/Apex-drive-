@@ -57,6 +57,7 @@ class UdpSender(
 
     fun getTargetHost(): String = targetHost
     fun getTargetPort(): Int = targetPort
+    fun getSessionId(): Long = sessionId
 
     fun reconnect(host: String, port: Int) {
         val cleanHost = host.trim()
