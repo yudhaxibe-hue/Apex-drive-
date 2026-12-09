@@ -12,7 +12,9 @@ object Ets2VectorIcons {
         "ignition_toggle" -> Icons.Rounded.ElectricBolt
         "engine_crank" -> Icons.Rounded.PowerSettingsNew
         "parking_brake" -> Icons.Rounded.LocalParking
-        "engine_brake_toggle", "engine_brake_up", "engine_brake_down" -> Icons.Rounded.DoNotDisturbOn
+        "engine_brake_toggle" -> Icons.Rounded.DoNotDisturbOn
+        "engine_brake_up" -> Icons.Rounded.AddCircleOutline
+        "engine_brake_down" -> Icons.Rounded.RemoveCircleOutline
         "retarder_up" -> Icons.Rounded.KeyboardDoubleArrowUp
         "retarder_down" -> Icons.Rounded.KeyboardDoubleArrowDown
         "diff_lock" -> Icons.Rounded.Settings
@@ -24,7 +26,7 @@ object Ets2VectorIcons {
         "high_beam" -> Icons.Rounded.Highlight
         "hazard" -> Icons.Rounded.WarningAmber
         "beacon" -> Icons.Rounded.EmergencyShare
-        "light_horn" -> Icons.Rounded.FlashOn
+        "light_horn" -> Icons.Rounded.Flare
         "air_horn" -> Icons.Rounded.Campaign
         "horn" -> Icons.Rounded.VolumeUp
         "wipers" -> Icons.Rounded.WaterDrop
@@ -44,7 +46,7 @@ object Ets2VectorIcons {
         "dashboard_mode" -> Icons.Rounded.Dashboard
         "dashboard_map_zoom" -> Icons.Rounded.ZoomIn
         "interact" -> Icons.Rounded.KeyboardReturn
-        "mirrors_toggle" -> Icons.Rounded.FlipCameraAndroid
+        "mirrors_toggle" -> Icons.Rounded.Compare
         "advisor_mode" -> Icons.Rounded.Navigation
         "light_mirror_adjust" -> Icons.Rounded.Tune
         "advisor_nav" -> Icons.Rounded.Explore
@@ -56,7 +58,7 @@ object Ets2VectorIcons {
         "radio" -> Icons.Rounded.Radio
         "cam_interior" -> Icons.Rounded.AirlineSeatReclineNormal
         "cam_chase" -> Icons.Rounded.DirectionsCar
-        "cam_top" -> Icons.Rounded.ArrowDropDownCircle
+        "cam_top" -> Icons.Rounded.CameraAlt
         "cam_wheel" -> Icons.Rounded.TireRepair
         "cam_exterior_cycle" -> Icons.Rounded.PhotoCamera
         "look_left" -> Icons.Rounded.TurnLeft

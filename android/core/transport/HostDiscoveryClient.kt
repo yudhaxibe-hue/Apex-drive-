@@ -99,59 +99,61 @@ class HostDiscoveryClient(private val context: Context) {
             }
 
             try {
-                try {
-                    nsdManager?.discoverServices("_apexdrive._udp.", NsdManager.PROTOCOL_DNS_SD, nsdListener)
-                } catch (_: Exception) {
-                }
-
-                // Active UDP :53538 broadcast probe (fast on Windows & macOS Wi-Fi)
-                val probeBytes = "APEX_DISCOVER_V1".toByteArray(Charsets.UTF_8)
-                DatagramSocket().use { sock ->
-                    sock.broadcast = true
-                    sock.soTimeout = 350
-                    val targets = linkedSetOf<InetAddress>()
+                withTimeoutOrNull(timeoutMs + 250L) {
                     try {
-                        targets += InetAddress.getByName("255.255.255.255")
+                        nsdManager?.discoverServices("_apexdrive._udp.", NsdManager.PROTOCOL_DNS_SD, nsdListener)
                     } catch (_: Exception) {
                     }
-                    try {
-                        val ifaces = NetworkInterface.getNetworkInterfaces()
-                        while (ifaces != null && ifaces.hasMoreElements()) {
-                            val iface = ifaces.nextElement()
-                            if (!iface.isUp || iface.isLoopback) continue
-                            for (ifAddr in iface.interfaceAddresses) {
-                                ifAddr.broadcast?.let { targets += it }
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                    for (fallback in listOf("192.168.1.255", "192.168.0.255")) {
-                        try {
-                            targets += InetAddress.getByName(fallback)
-                        } catch (_: Exception) {
-                        }
-                    }
-                    for (addr in targets) {
-                        try {
-                            sock.send(DatagramPacket(probeBytes, probeBytes.size, addr, 53538))
-                        } catch (_: Exception) {
-                        }
-                    }
 
-                    val deadline = System.currentTimeMillis() + timeoutMs
-                    val rxBuf = ByteArray(4096)
-                    while (System.currentTimeMillis() < deadline && isActive) {
+                    // Active UDP :53538 broadcast probe (fast on Windows & macOS Wi-Fi)
+                    val probeBytes = "APEX_DISCOVER_V1".toByteArray(Charsets.UTF_8)
+                    DatagramSocket().use { sock ->
+                        sock.broadcast = true
+                        sock.soTimeout = 350
+                        val targets = linkedSetOf<InetAddress>()
                         try {
-                            val pkt = DatagramPacket(rxBuf, rxBuf.size)
-                            sock.receive(pkt)
-                            val raw = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
-                            val parsed = parseDiscoveryJson(raw, pkt.address?.hostAddress)
-                            if (parsed != null) {
-                                foundByIp[parsed.bestIp] = parsed
-                                _hosts.value = foundByIp.values.toList()
+                            targets += InetAddress.getByName("255.255.255.255")
+                        } catch (_: Exception) {
+                        }
+                        try {
+                            val ifaces = NetworkInterface.getNetworkInterfaces()
+                            while (ifaces != null && ifaces.hasMoreElements()) {
+                                val iface = ifaces.nextElement()
+                                if (!iface.isUp || iface.isLoopback) continue
+                                for (ifAddr in iface.interfaceAddresses) {
+                                    ifAddr.broadcast?.let { targets += it }
+                                }
                             }
                         } catch (_: Exception) {
-                            // Timeout slice
+                        }
+                        for (fallback in listOf("192.168.1.255", "192.168.0.255")) {
+                            try {
+                                targets += InetAddress.getByName(fallback)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        for (addr in targets) {
+                            try {
+                                sock.send(DatagramPacket(probeBytes, probeBytes.size, addr, 53538))
+                            } catch (_: Exception) {
+                            }
+                        }
+
+                        val deadline = System.currentTimeMillis() + timeoutMs
+                        val rxBuf = ByteArray(4096)
+                        while (System.currentTimeMillis() < deadline && isActive) {
+                            try {
+                                val pkt = DatagramPacket(rxBuf, rxBuf.size)
+                                sock.receive(pkt)
+                                val raw = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                                val parsed = parseDiscoveryJson(raw, pkt.address?.hostAddress)
+                                if (parsed != null) {
+                                    foundByIp[parsed.bestIp] = parsed
+                                    _hosts.value = foundByIp.values.toList()
+                                }
+                            } catch (_: Exception) {
+                                // Timeout slice
+                            }
                         }
                     }
                 }

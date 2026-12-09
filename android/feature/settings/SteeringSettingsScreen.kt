@@ -36,6 +36,8 @@ import com.apexdrive.core.model.PressureUnit
 import com.apexdrive.core.model.SpeedUnit
 import com.apexdrive.core.model.TempUnit
 import com.apexdrive.core.model.UnitPreferences
+import com.apexdrive.core.steering.CockpitLayoutSettings
+import com.apexdrive.core.steering.DriveLayoutStyle
 import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SimSteeringPresets
 import com.apexdrive.core.steering.SteeringEngine
@@ -61,6 +63,8 @@ fun SteeringSettingsScreen(
     brakeSettings: PedalSettings,
     hapticSettings: HapticSettings = HapticSettings(),
     showSecondaryControls: Boolean,
+    cockpitLayoutSettings: CockpitLayoutSettings = CockpitLayoutSettings(),
+    onLayoutSettingsChanged: (CockpitLayoutSettings) -> Unit = {},
     telemetry: ConnectionTelemetry,
     discoveredHosts: List<DiscoveredHost> = emptyList(),
     isScanningHosts: Boolean = false,
@@ -107,6 +111,7 @@ fun SteeringSettingsScreen(
     var brakeSens by remember { mutableFloatStateOf(brakeSettings.sensitivity) }
     var brakeCurve by remember { mutableStateOf(brakeSettings.responseCurve) }
     var secondaryVisible by remember { mutableStateOf(showSecondaryControls) }
+    var draftLayout by remember(cockpitLayoutSettings) { mutableStateOf(cockpitLayoutSettings) }
 
     var hapticsEnabled by remember { mutableStateOf(hapticSettings.enabled) }
     var hapticIntensity by remember { mutableFloatStateOf(hapticSettings.intensityFraction) }
@@ -145,15 +150,31 @@ fun SteeringSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, tint = ApexPalette.AmberGlow, modifier = Modifier.size(18.dp))
                     Text("APEXDRIVE CAB SETTINGS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                    val statusText = when {
+                        telemetry.isConnected -> "LINKED • ${telemetry.rttMs}ms"
+                        isScanningHosts -> "DISCOVERING"
+                        discoveredHosts.isEmpty() -> "0 HOSTS"
+                        else -> "OFFLINE"
+                    }
+                    val statusBg = when {
+                        telemetry.isConnected -> ApexPalette.GreenOk.copy(alpha = 0.2f)
+                        isScanningHosts -> ApexPalette.AmberGlow.copy(alpha = 0.2f)
+                        else -> ApexPalette.BrushedBezel.copy(alpha = 0.35f)
+                    }
+                    val statusFg = when {
+                        telemetry.isConnected -> ApexPalette.GreenOk
+                        isScanningHosts -> ApexPalette.AmberGlow
+                        else -> ApexPalette.TextSecondary
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (telemetry.isConnected) ApexPalette.GreenOk.copy(alpha = 0.2f) else ApexPalette.AmberGlow.copy(alpha = 0.2f))
+                            .background(statusBg)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (telemetry.isConnected) "LINKED • ${telemetry.rttMs}ms" else "DISCOVERING",
-                            color = if (telemetry.isConnected) ApexPalette.GreenOk else ApexPalette.AmberGlow,
+                            text = statusText,
+                            color = statusFg,
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
@@ -199,6 +220,7 @@ fun SteeringSettingsScreen(
                                 hostInput.trim(),
                                 parsedPort
                             )
+                            onLayoutSettingsChanged(draftLayout)
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.AmberGlow),
@@ -216,7 +238,7 @@ fun SteeringSettingsScreen(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .width(178.dp)
+                        .width(232.dp)
                         .fillMaxHeight()
                         .background(Color(0xFF121419))
                         .padding(8.dp)
@@ -257,15 +279,17 @@ fun SteeringSettingsScreen(
                     }
                 }
 
-                // Right Scrollable Pane
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp)
-                ) {
+                // Right Scrollable Pane (isolated scroll state per tab)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    key(activeTab) {
+                        val tabScroll = rememberScrollState()
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(tabScroll)
+                                .padding(14.dp)
+                        ) {
                     when (activeTab) {
                         SettingsTab.CONNECTION -> {
                             SettingsCard("Windows / Mac Companion Pairing") {
@@ -313,6 +337,12 @@ fun SteeringSettingsScreen(
                                             }
                                         }
                                     }
+                                } else if (!isScanningHosts && !telemetry.isConnected) {
+                                    Text(
+                                        "0 hosts found. Check Windows Private Network firewall, scan QR code, or connect via USB adb reverse.",
+                                        color = ApexPalette.TextSecondary,
+                                        fontSize = 10.sp
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
@@ -458,6 +488,22 @@ fun SteeringSettingsScreen(
                         }
 
                         SettingsTab.PEDALS_HAPTICS -> {
+                            SettingsCard("DRIVE Layout & Handedness") {
+                                Text("Layout Style", color = ApexPalette.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DriveLayoutStyle.entries.forEach { style ->
+                                        SelectablePill(style.label, draftLayout.driveLayoutStyle == style, Modifier.weight(1f)) {
+                                            draftLayout = draftLayout.copy(driveLayoutStyle = style)
+                                        }
+                                    }
+                                }
+                                ToggleSetting("Swap hands (left-handed)", draftLayout.swapHandsLeftHanded) {
+                                    draftLayout = draftLayout.copy(swapHandsLeftHanded = it)
+                                }
+                                ToggleSetting("Split pedals in wheel mode", draftLayout.splitPedalsInWheelMode) {
+                                    draftLayout = draftLayout.copy(splitPedalsInWheelMode = it)
+                                }
+                            }
                             SettingsCard("Pedals & Cockpit Switches") {
                                 ToggleSetting("Show Gear / D-Pad / E-Brake / Aux Controls", secondaryVisible) { secondaryVisible = it }
                                 SliderSetting("Accelerator Sensitivity (${String.format("%.2f", accelSens)}x)", accelSens, 0.5f..1.8f) { accelSens = it }
@@ -558,6 +604,8 @@ fun SteeringSettingsScreen(
                             }
                         }
                     }
+                }
+                }
                 }
             }
         }

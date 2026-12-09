@@ -21,8 +21,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -89,6 +94,7 @@ fun AnalogDialWidget(
     accentColor: Color = Color(0xFF00E5FF),
     warnThreshold: Float? = null,
     warnBelow: Boolean = false,
+    fillFraction: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val meta = Ets2TelemetryCatalog.fields[binding]
@@ -118,6 +124,9 @@ fun AnalogDialWidget(
             (binding == "fuelLiters" && telemetry.fuelWarning)
         )
 
+    val textMeasurer = rememberTextMeasurer()
+    val hasDynamicRpmZones = binding == "rpm" && telemetry.sdkActive && telemetry.rpmMax > 0f
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
@@ -141,6 +150,64 @@ fun AnalogDialWidget(
                     size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
                     style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
                 )
+
+                // Dynamic RPM Eco & Redline zones ONLY when telemetry reports rpmMax > 0
+                if (hasDynamicRpmZones) {
+                    val ecoStartRatio = 0.40f
+                    val ecoSweepRatio = 0.20f
+                    drawArc(
+                        color = ApexPalette.GreenOk.copy(alpha = 0.55f),
+                        startAngle = 140f + 260f * ecoStartRatio,
+                        sweepAngle = 260f * ecoSweepRatio,
+                        useCenter = false,
+                        topLeft = Offset(center.x - radius, center.y - radius),
+                        size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Butt)
+                    )
+                    val redStartRatio = ((warnThreshold ?: (effectiveMax * 0.88f)) - minVal) / (effectiveMax - minVal)
+                    val clampedRed = redStartRatio.coerceIn(0.65f, 0.98f)
+                    drawArc(
+                        color = Color(0xFFFF334B).copy(alpha = 0.72f),
+                        startAngle = 140f + 260f * clampedRed,
+                        sweepAngle = 260f * (1f - clampedRed),
+                        useCenter = false,
+                        topLeft = Offset(center.x - radius, center.y - radius),
+                        size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Butt)
+                    )
+                }
+
+                // Major & minor radial ticks + numeric scale labels
+                val majorCount = 6
+                val minorPerMajor = 2
+                val totalSteps = majorCount * minorPerMajor
+                for (i in 0..totalSteps) {
+                    val f = i.toFloat() / totalSteps.toFloat()
+                    val aDeg = 140f + 260f * f
+                    val aRad = Math.toRadians(aDeg.toDouble())
+                    val isMajor = i % minorPerMajor == 0
+                    val outerR = radius * 0.90f
+                    val innerR = radius * (if (isMajor) 0.74f else 0.82f)
+                    drawLine(
+                        color = if (isMajor) Color(0xFFB7C2D0) else Color(0xFF4B5568),
+                        start = Offset(center.x + (cos(aRad) * innerR).toFloat(), center.y + (sin(aRad) * innerR).toFloat()),
+                        end = Offset(center.x + (cos(aRad) * outerR).toFloat(), center.y + (sin(aRad) * outerR).toFloat()),
+                        strokeWidth = (if (isMajor) 1.6f else 0.9f).dp.toPx()
+                    )
+                    if (isMajor && radius > 34.dp.toPx()) {
+                        val rawVal = minVal + (effectiveMax - minVal) * f
+                        val lbl = if (binding == "rpm") "${(rawVal / 100f).toInt()}" else "${rawVal.toInt()}"
+                        val measured = textMeasurer.measure(
+                            text = lbl,
+                            style = TextStyle(color = Color(0xFF94A3B8), fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                        )
+                        val lblR = radius * 0.56f
+                        val lx = center.x + (cos(aRad) * lblR).toFloat() - measured.size.width / 2f
+                        val ly = center.y + (sin(aRad) * lblR).toFloat() - measured.size.height / 2f
+                        drawText(measured, topLeft = Offset(lx, ly))
+                    }
+                }
+
                 drawArc(
                     color = if (isWarn) Color(0xFFFF334B) else accentColor,
                     startAngle = 140f,
@@ -163,7 +230,8 @@ fun AnalogDialWidget(
                     color = if (isNotAvail) Color(0xFFFF9900) else Color.White,
                     fontSize = if (isNotAvail) 9.sp else 17.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Text(unitStr, color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
@@ -181,6 +249,7 @@ fun DigitalTileWidget(
     accentColor: Color = Color(0xFF00E5FF),
     warnThreshold: Float? = null,
     warnBelow: Boolean = false,
+    fillFraction: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val meta = Ets2TelemetryCatalog.fields[binding]
@@ -193,42 +262,85 @@ fun DigitalTileWidget(
         warnThreshold != null && numVal != null &&
         (if (warnBelow) numVal <= warnThreshold else numVal >= warnThreshold)
 
-    Column(
-        verticalArrangement = Arrangement.SpaceBetween,
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF131720))
             .border(1.5.dp, if (isWarn) Color(0xFFFF334B) else Color(0xFF283040), RoundedCornerShape(10.dp))
-            .padding(8.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = Color(0xFF8A96A8), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(origin.badge, color = Color(0xFF6B778A), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+        val density = LocalDensity.current
+        val pad = (maxHeight * 0.08f).coerceIn(4.dp, 8.dp)
+        val headerSp = with(density) { (maxHeight * 0.14f).coerceIn(8.dp, 10.dp).toSp() }
+        val valueSp = with(density) {
+            if (origin == TelemetryOrigin.NOT_AVAILABLE) 9.sp
+            else (maxHeight * 0.28f).coerceIn(13.dp, 20.dp).toSp()
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                dispStr,
-                color = if (origin == TelemetryOrigin.NOT_AVAILABLE) Color(0xFFFF9900) else Color.White,
-                fontSize = if (origin == TelemetryOrigin.NOT_AVAILABLE) 10.sp else 18.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(unitStr, color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        if (minMax != null && telemetry.sdkActive && origin != TelemetryOrigin.NOT_AVAILABLE) {
-            val lo = Ets2Units.formatBinding(binding, minMax.first, units).first
-            val hi = Ets2Units.formatBinding(binding, minMax.second, units).first
-            Text(
-                "MIN $lo • MAX $hi",
-                color = Color(0xFF6C7789),
-                fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        val unitSp = with(density) { (maxHeight * 0.13f).coerceIn(8.dp, 10.dp).toSp() }
+        val subSp = with(density) { (maxHeight * 0.11f).coerceIn(7.dp, 8.dp).toSp() }
+
+        Column(
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxSize().padding(pad)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    color = Color(0xFF8A96A8),
+                    fontSize = headerSp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (origin == TelemetryOrigin.NOT_AVAILABLE) {
+                    Text("N/A", color = Color(0xFFFF9900), fontSize = subSp, fontFamily = FontFamily.Monospace)
+                }
+            }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    dispStr,
+                    color = if (origin == TelemetryOrigin.NOT_AVAILABLE) Color(0xFFFF9900) else Color.White,
+                    fontSize = valueSp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(unitStr, color = accentColor, fontSize = unitSp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+            if (fillFraction != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFF1F2532))
+                ) {
+                    if (telemetry.sdkActive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fillFraction.coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .background(if (isWarn) Color(0xFFFF334B) else accentColor)
+                        )
+                    }
+                }
+            } else if (minMax != null && telemetry.sdkActive && origin != TelemetryOrigin.NOT_AVAILABLE) {
+                val lo = Ets2Units.formatBinding(binding, minMax.first, units).first
+                val hi = Ets2Units.formatBinding(binding, minMax.second, units).first
+                Text(
+                    "MIN $lo • MAX $hi",
+                    color = Color(0xFF6C7789),
+                    fontSize = subSp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -326,26 +438,56 @@ fun GearDrivetrainWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Mod
 @Composable
 fun TelltaleBarWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Modifier) {
     val active = telemetry.sdkActive
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val pills = listOf(
+        Triple("L", active && telemetry.blinkerLeftOn, ApexPalette.GreenOk),
+        Triple("R", active && telemetry.blinkerRightOn, ApexPalette.GreenOk),
+        Triple("HAZ", active && telemetry.lightsHazard, ApexPalette.AmberGlow),
+        Triple("PARK", active && telemetry.parkingBrake, ApexPalette.RedAlert),
+        Triple("LOW", active && telemetry.lightsBeamLow, ApexPalette.GreenOk),
+        Triple("HIGH", active && telemetry.lightsBeamHigh, ApexPalette.CyanTelemetry),
+        Triple("BCN", active && telemetry.lightsBeacon, ApexPalette.AmberGlow),
+        Triple("DIFF", active && telemetry.differentialLock, ApexPalette.AmberGlow),
+        Triple("CC", active && telemetry.cruiseControlOn, ApexPalette.GreenOk),
+        Triple("AIR!", active && (telemetry.airPressureWarning || telemetry.airPressureEmergency), ApexPalette.RedAlert),
+        Triple("AXL", active && (telemetry.liftAxle || telemetry.trailerLiftAxle), ApexPalette.AmberGlow)
+    )
+
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(ApexPalette.SlateSurface)
             .border(1.dp, ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
-            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .padding(horizontal = 5.dp, vertical = 3.dp)
     ) {
-        PillTag("L", active && telemetry.blinkerLeftOn, ApexPalette.GreenOk)
-        PillTag("R", active && telemetry.blinkerRightOn, ApexPalette.GreenOk)
-        PillTag("HAZ", active && telemetry.lightsHazard, ApexPalette.AmberGlow)
-        PillTag("PARK", active && telemetry.parkingBrake, ApexPalette.RedAlert)
-        PillTag("LOW", active && telemetry.lightsBeamLow, ApexPalette.GreenOk)
-        PillTag("HIGH", active && telemetry.lightsBeamHigh, ApexPalette.CyanTelemetry)
-        PillTag("BCN", active && telemetry.lightsBeacon, ApexPalette.AmberGlow)
-        PillTag("DIFF", active && telemetry.differentialLock, ApexPalette.AmberGlow)
-        PillTag("CC", active && telemetry.cruiseControlOn, ApexPalette.GreenOk)
-        PillTag("AIR!", active && (telemetry.airPressureWarning || telemetry.airPressureEmergency), ApexPalette.RedAlert)
-        PillTag("AXL", active && (telemetry.liftAxle || telemetry.trailerLiftAxle), ApexPalette.AmberGlow)
+        val singleRow = maxHeight < 56.dp
+        val density = LocalDensity.current
+        val pillSp = with(density) { (if (singleRow) (maxHeight * 0.22f).coerceIn(6.dp, 8.dp) else 8.dp).toSp() }
+        val chipVPad = if (singleRow) 1.dp else 2.dp
+        val chipHPad = if (singleRow) 4.dp else 5.dp
+
+        if (singleRow) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                pills.forEach { (label, isOn, color) ->
+                    PillTag(label, isOn, color, fontSize = pillSp, hPad = chipHPad, vPad = chipVPad)
+                }
+            }
+        } else {
+            FlowRow(
+                maxItemsInEachRow = 6,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                pills.forEach { (label, isOn, color) ->
+                    PillTag(label, isOn, color, fontSize = pillSp, hPad = chipHPad, vPad = chipVPad)
+                }
+            }
+        }
     }
 }
 
@@ -356,54 +498,87 @@ fun TripJobNavWidget(telemetry: Ets2TelemetryState, units: UnitPreferences, modi
     val etaMin = telemetry.navEtaMinutes.toInt().coerceAtLeast(0)
     val restMin = telemetry.nextRestStopMinutes.coerceAtLeast(0)
 
-    Column(
-        verticalArrangement = Arrangement.SpaceBetween,
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF131720))
             .border(1.dp, Color(0xFF283040), RoundedCornerShape(10.dp))
-            .padding(8.dp)
     ) {
-        Text(
-            if (!telemetry.sdkActive) "ETS2 Offline" else if (telemetry.jobActive) telemetry.cargoName else "Free Roam (No Job)",
-            color = Color(0xFF00E5FF),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            if (telemetry.sdkActive && telemetry.jobActive) "${telemetry.sourceCity} → ${telemetry.destCity}" else "-- → --",
-            color = Color.White,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            "$massStr $massUnit • $distStr $distUnit • ETA ${etaMin / 60}h ${etaMin % 60}m",
-            color = Color(0xFF9AA7B8),
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        Text(
-            "REST ${restMin / 60}h ${restMin % 60}m • TRK ${String.format("%.1f", telemetry.truckWearMaxPct)}% • TRL ${String.format("%.1f", telemetry.trailerWearPct)}%",
-            color = if (telemetry.truckWearMaxPct >= 50f) Color(0xFFFF9900) else Color(0xFF7E8B9B),
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace
-        )
+        val density = LocalDensity.current
+        val pad = (maxHeight * 0.06f).coerceIn(4.dp, 8.dp)
+        val titleSp = with(density) { (maxHeight * 0.13f).coerceIn(9.dp, 12.dp).toSp() }
+        val routeSp = with(density) { (maxHeight * 0.11f).coerceIn(8.dp, 10.dp).toSp() }
+        val metaSp = with(density) { (maxHeight * 0.095f).coerceIn(7.dp, 9.dp).toSp() }
+
+        Column(
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxSize().padding(pad)
+        ) {
+            Text(
+                if (!telemetry.sdkActive) "ETS2 Offline" else if (telemetry.jobActive) telemetry.cargoName else "Free Roam (No Job)",
+                color = Color(0xFF00E5FF),
+                fontSize = titleSp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (telemetry.sdkActive && telemetry.jobActive) "${telemetry.sourceCity} -> ${telemetry.destCity}" else "-- -> --",
+                color = Color.White,
+                fontSize = routeSp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "$massStr $massUnit • $distStr $distUnit • ETA ${etaMin / 60}h ${etaMin % 60}m",
+                color = Color(0xFF9AA7B8),
+                fontSize = metaSp,
+                fontFamily = FontFamily.Monospace,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "REST ${restMin / 60}h ${restMin % 60}m • TRK ${String.format("%.1f", telemetry.truckWearMaxPct)}% • TRL ${String.format("%.1f", telemetry.trailerWearPct)}%",
+                color = if (telemetry.truckWearMaxPct >= 50f) Color(0xFFFF9900) else Color(0xFF7E8B9B),
+                fontSize = metaSp,
+                fontFamily = FontFamily.Monospace,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
 @Composable
-fun PillTag(label: String, isOn: Boolean, activeColor: Color) {
+fun PillTag(
+    label: String,
+    isOn: Boolean,
+    activeColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit = 8.sp,
+    hPad: Dp = 5.dp,
+    vPad: Dp = 2.dp
+) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(if (isOn) activeColor.copy(alpha = 0.22f) else Color(0xFF171B24))
             .border(1.dp, if (isOn) activeColor else Color(0xFF262E3D), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 2.dp)
+            .padding(horizontal = hPad, vertical = vPad)
     ) {
-        Text(label, color = if (isOn) activeColor else Color(0xFF566275), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            label,
+            color = if (isOn) activeColor else Color(0xFF566275),
+            fontSize = fontSize,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -516,7 +691,7 @@ fun Ets2ActionButton(
                     }
                 )
             }
-            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
         if (isPending) {
             CircularProgressIndicator(
@@ -525,25 +700,35 @@ fun Ets2ActionButton(
                 modifier = Modifier.size(12.dp).align(Alignment.TopEnd)
             )
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+        BoxWithConstraints(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Icon(
-                imageVector = Ets2VectorIcons.iconFor(iconOverride ?: actionDef.actionId),
-                contentDescription = labelOverride ?: actionDef.label,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = if (isConfirmArmed) "TAP AGAIN" else (labelOverride ?: actionDef.label),
-                color = if (confirmedActive) Color.White else ApexPalette.TextPrimary,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            val density = LocalDensity.current
+            val iconSize = (maxHeight * 0.34f).coerceIn(14.dp, 24.dp)
+            val labelSp = with(density) { (maxHeight * 0.16f).coerceIn(9.dp, 11.dp).toSp() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Icon(
+                    imageVector = Ets2VectorIcons.iconFor(iconOverride ?: actionDef.actionId),
+                    contentDescription = labelOverride ?: actionDef.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = if (isConfirmArmed) "TAP AGAIN" else (labelOverride ?: actionDef.label),
+                    color = if (confirmedActive) Color.White else ApexPalette.TextPrimary,
+                    fontSize = labelSp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

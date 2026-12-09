@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,7 @@ fun SteeringWheelView(
     resetTick: Int = 0,
     onTouchWheelNormalized: ((Float) -> Unit)? = null,
     wheelSize: Dp = 232.dp,
+    modeBadgeLabel: String = if (touchWheelEnabled) "WHEEL" else "GYRO",
     modifier: Modifier = Modifier
 ) {
     val lockedTarget = steeringAngleDegrees.coerceIn(-maxVisualLockDegrees, maxVisualLockDegrees)
@@ -152,6 +155,7 @@ fun SteeringWheelView(
                     color = if (isHornActive) ApexPalette.AmberGlow else Color(0xFF363941),
                     shape = CircleShape
                 )
+                .semantics { contentDescription = "Horn" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -195,6 +199,40 @@ fun SteeringWheelView(
                 }
                 drawPath(bell, color = hornColor)
             }
+        }
+
+        // Mode + live angle readout badge + subtle rim deflection arc
+        Canvas(modifier = Modifier.size(wheelSize)) {
+            val sweep = animatedRotation.value
+            if (kotlin.math.abs(sweep) > 0.5f) {
+                val inset = size.minDimension * 0.045f
+                drawArc(
+                    color = ApexPalette.AmberGlow.copy(alpha = 0.72f),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2f, size.height - inset * 2f),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xD912151C))
+                .border(0.8.dp, ApexPalette.AmberGlow.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+        ) {
+            androidx.compose.material3.Text(
+                text = "$modeBadgeLabel • ${String.format("%+.1f°", steeringAngleDegrees)}",
+                color = ApexPalette.AmberGlow,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
         }
     }
 }
@@ -297,6 +335,7 @@ fun PaddleShifterView(
         modifier = modifier
             .width(42.dp)
             .height(128.dp)
+            .semantics { contentDescription = if (isPlusSide) "Shift Up Paddle" else "Shift Down Paddle" }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -384,9 +423,17 @@ fun PaddleShifterView(
                     drawLine(glyphColor, Offset(cx, cy - radius), Offset(cx, cy + radius), strokeWidth = strokeW, cap = StrokeCap.Round)
                 }
             }
-            drawSymbol(cx = mx(0.72f), cy = h * 0.11f, radius = w * 0.09f, strokeW = 1.2.dp.toPx())
-            drawSymbol(cx = mx(0.50f), cy = h * 0.73f, radius = w * 0.16f, strokeW = 1.6.dp.toPx())
+            drawSymbol(cx = mx(0.50f), cy = h * 0.70f, radius = w * 0.16f, strokeW = 1.6.dp.toPx())
         }
+        androidx.compose.material3.Text(
+            text = if (isPlusSide) "UP" else "DOWN",
+            color = if (isActive) ApexPalette.CyanAccent else Color(0xFF8A93A2),
+            fontSize = 7.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 3.dp)
+        )
     }
 }
 

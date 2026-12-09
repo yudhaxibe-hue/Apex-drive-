@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 
 enum class ApexDriveMode(val label: String, val icon: ImageVector) {
     DRIVE("DRIVE", Icons.Rounded.DirectionsCar),
-    HYBRID("HYBRID", Icons.Rounded.Dashboard),
+    HYBRID("HYBRID", Icons.Rounded.ViewQuilt),
     CLUSTER("CLUSTER", Icons.Rounded.Speed),
     BUTTONS("CAB KEYS", Icons.Rounded.GridView),
     DASHBOARD("SIM DASH", Icons.Rounded.Tune)
@@ -64,6 +64,7 @@ fun ApexDriveShellScreen(
     acceleratorSettings: PedalSettings,
     brakeSettings: PedalSettings,
     showSecondaryControls: Boolean,
+    cockpitLayoutSettings: com.apexdrive.core.steering.CockpitLayoutSettings = com.apexdrive.core.steering.CockpitLayoutSettings(),
     lifecyclePauseToken: Int,
     externalCalibrationTick: Int,
     hapticController: HapticFeedbackController,
@@ -77,6 +78,7 @@ fun ApexDriveShellScreen(
     onUnitsChanged: (UnitPreferences) -> Unit = {},
     onQuickCalibrate: () -> Unit = {},
     onInputModeSelected: (SteeringInputMode) -> Unit = {},
+    onPresetSelected: ((com.apexdrive.core.steering.SimSteeringPreset) -> Unit)? = null,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -89,6 +91,14 @@ fun ApexDriveShellScreen(
     var activeMode by remember { mutableStateOf(initialMode) }
     var autoSwitchedOnce by remember { mutableStateOf(false) }
     var localBanner by remember { mutableStateOf(initialBanner) }
+    var centerToastVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(centerToastVisible) {
+        if (centerToastVisible) {
+            delay(1500L)
+            centerToastVisible = false
+        }
+    }
     var internalSecondaryState by remember { mutableStateOf(SecondaryControlsState()) }
     val activeSecondaryState = secondaryStateOverride ?: internalSecondaryState
     fun updateSecondaryState(next: SecondaryControlsState) {
@@ -144,84 +154,115 @@ fun ApexDriveShellScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen,
+        scrimColor = Color.Black.copy(alpha = 0.72f),
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = ApexPalette.MatteGridBg,
                 drawerContentColor = ApexPalette.TextPrimary,
-                modifier = Modifier.width(268.dp)
+                modifier = Modifier.width(284.dp)
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp)
+                        .padding(12.dp)
                 ) {
-                    Text("APEXDRIVE CAB MENU", color = ApexPalette.AmberGlow, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    Text(
-                        text = if (isConnectedToPc) "Host: $targetHost ($latencyMs ms)" else "Host: Not paired",
-                        color = ApexPalette.TextSecondary,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    HorizontalDivider(color = ApexPalette.BrushedBezel)
-
-                    ApexDriveMode.entries.forEach { mode ->
-                        val selected = activeMode == mode
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("QUICK CONTROLS", color = ApexPalette.AmberGlow, fontSize = 12.sp, fontWeight = FontWeight.Black)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) ApexPalette.AmberGlow.copy(alpha = 0.2f) else ApexPalette.SlateSurface)
-                                .border(1.dp, if (selected) ApexPalette.AmberGlow else ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    activeMode = mode
-                                    scope.launch { drawerState.close() }
-                                }
-                                .padding(horizontal = 10.dp)
+                                .background(ApexPalette.SlateSurface)
+                                .border(1.dp, ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Icon(mode.icon, contentDescription = null, tint = if (selected) ApexPalette.AmberGlow else ApexPalette.TextSecondary, modifier = Modifier.size(16.dp))
-                            Text(mode.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isConnectedToPc) ApexPalette.GreenOk else ApexPalette.AmberGlow)
+                            )
+                            Text(
+                                text = if (isConnectedToPc) "$targetHost • ${latencyMs}ms" else "Host not paired",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
 
-                    HorizontalDivider(color = ApexPalette.BrushedBezel)
-                    Text("STEERING INPUT MODE", color = ApexPalette.CyanTelemetry, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                    SteeringInputMode.entries.forEach { mode ->
-                        val active = steeringSettings.inputMode == mode
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) ApexPalette.CyanTelemetry.copy(alpha = 0.16f) else ApexPalette.SlateSurface)
-                                .border(1.dp, if (active) ApexPalette.CyanTelemetry else ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
-                                .clickable { onInputModeSelected(mode) }
-                                .padding(horizontal = 10.dp)
-                        ) {
-                            Text(mode.label, color = if (active) ApexPalette.CyanTelemetry else ApexPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            if (active) {
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(ApexPalette.CyanTelemetry))
+                        Text("STEERING SOURCE", color = ApexPalette.CyanTelemetry, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(
+                                SteeringInputMode.GYRO to "GYRO",
+                                SteeringInputMode.TOUCH_WHEEL to "WHEEL",
+                                SteeringInputMode.STEER_BUTTONS to "KEYS"
+                            ).forEach { (mode, shortLabel) ->
+                                val active = steeringSettings.inputMode == mode
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) ApexPalette.CyanTelemetry.copy(alpha = 0.18f) else ApexPalette.SlateSurface)
+                                        .border(1.dp, if (active) ApexPalette.CyanTelemetry else ApexPalette.BrushedBezel, RoundedCornerShape(8.dp))
+                                        .clickable { onInputModeSelected(mode) }
+                                ) {
+                                    Text(shortLabel, color = if (active) ApexPalette.CyanTelemetry else ApexPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Text("SIM PRESET", color = ApexPalette.AmberGlow, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            com.apexdrive.core.steering.SimSteeringPresets.all.forEach { preset ->
+                                val shortName = when (preset.id) {
+                                    "ets2_180" -> "ETS2"
+                                    "ats_highway" -> "ATS"
+                                    "ac_track" -> "AC"
+                                    else -> "Rally"
+                                }
+                                val active = steeringSettings.maxAngleDegrees == preset.settings.maxAngleDegrees &&
+                                    steeringSettings.responseCurve == preset.settings.responseCurve
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (active) ApexPalette.AmberGlow.copy(alpha = 0.2f) else ApexPalette.SlateSurface)
+                                        .border(1.dp, if (active) ApexPalette.AmberGlow else ApexPalette.BrushedBezel, RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            onPresetSelected?.invoke(preset)
+                                            scope.launch { drawerState.close() }
+                                        }
+                                ) {
+                                    Text(shortName, color = if (active) ApexPalette.AmberGlow else ApexPalette.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
 
-                    HorizontalDivider(color = ApexPalette.BrushedBezel)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = {
-                                onQuickCalibrate()
+                                if (steeringSettings.inputMode != SteeringInputMode.STEER_BUTTONS) {
+                                    onQuickCalibrate()
+                                    hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
+                                    centerToastVisible = true
+                                }
                                 scope.launch { drawerState.close() }
                             },
+                            enabled = steeringSettings.inputMode != SteeringInputMode.STEER_BUTTONS,
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).height(34.dp)
+                            modifier = Modifier.weight(1f).height(36.dp)
                         ) {
-                            Text("Center", color = ApexPalette.GreenOk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("Recalibrate Gyro", color = ApexPalette.GreenOk, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         Button(
                             onClick = {
@@ -230,7 +271,7 @@ fun ApexDriveShellScreen(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ApexPalette.AmberGlow),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).height(34.dp)
+                            modifier = Modifier.weight(0.8f).height(36.dp)
                         ) {
                             Text("Settings", color = ApexPalette.DeepCharcoal, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         }
@@ -239,11 +280,22 @@ fun ApexDriveShellScreen(
             }
         }
     ) {
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(ApexPalette.MatteGridBg)
         ) {
+            val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
+            val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val symHorizontalSafe = maxOf(
+                cutoutInsets.calculateLeftPadding(layoutDir),
+                cutoutInsets.calculateRightPadding(layoutDir)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = symHorizontalSafe)
+            ) {
             // Single clean 42dp Top Cab Header Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -287,11 +339,7 @@ fun ApexDriveShellScreen(
                             .background(if (isConnectedToPc) ApexPalette.GreenOk else ApexPalette.AmberGlow)
                     )
                     Text(
-                        text = when {
-                            isConnectedToPc && telemetry.sdkActive -> "$targetHost • ${latencyMs}ms"
-                            isConnectedToPc -> "$targetHost • ${latencyMs}ms"
-                            else -> "PAIR HOST"
-                        },
+                        text = if (isConnectedToPc) "PC • ${latencyMs} ms" else "PAIR HOST",
                         color = ApexPalette.TextPrimary,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -354,17 +402,38 @@ fun ApexDriveShellScreen(
                 }
 
                 // 1-Tap Center Calibration + Settings
+                val centerEnabled = steeringSettings.inputMode != SteeringInputMode.STEER_BUTTONS
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .height(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(ApexPalette.SlateSurface)
-                        .border(1.dp, ApexPalette.GreenOk.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .clickable { onQuickCalibrate() }
+                        .background(ApexPalette.SlateSurface.copy(alpha = if (centerEnabled) 1f else 0.45f))
+                        .border(
+                            1.dp,
+                            if (centerEnabled) ApexPalette.GreenOk.copy(alpha = 0.6f) else ApexPalette.BrushedBezel.copy(alpha = 0.5f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .then(
+                            if (centerEnabled) {
+                                Modifier.clickable {
+                                    onQuickCalibrate()
+                                    hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
+                                    centerToastVisible = true
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .padding(horizontal = 9.dp)
                 ) {
-                    Text("CENTER", color = ApexPalette.GreenOk, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(
+                        "CENTER",
+                        color = if (centerEnabled) ApexPalette.GreenOk else ApexPalette.TextSecondary.copy(alpha = 0.45f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
                 }
 
                 Box(
@@ -377,6 +446,28 @@ fun ApexDriveShellScreen(
                         .clickable { onOpenSettings() }
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = ApexPalette.CyanTelemetry, modifier = Modifier.size(17.dp))
+                }
+            }
+
+            AnimatedVisibility(visible = centerToastVisible) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ApexPalette.GreenOk.copy(alpha = 0.22f))
+                            .border(1.dp, ApexPalette.GreenOk, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 14.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "Steering Centered",
+                            color = ApexPalette.GreenOk,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
 
@@ -417,10 +508,15 @@ fun ApexDriveShellScreen(
                             acceleratorSettings = acceleratorSettings,
                             brakeSettings = brakeSettings,
                             showSecondaryControls = showSecondaryControls,
+                            cockpitLayoutSettings = cockpitLayoutSettings,
                             lifecyclePauseToken = lifecyclePauseToken,
                             externalCalibrationTick = externalCalibrationTick,
                             hapticController = hapticController,
                             vehicleSpeedKmh = speedKmh,
+                            ets2Telemetry = telemetry,
+                            unitPreferences = unitPreferences,
+                            ets2Client = ets2Client,
+                            pendingButtons = pendingButtons,
                             showStatusPill = false,
                             secondaryStateOverride = activeSecondaryState,
                             onSecondaryStateChanged = ::updateSecondaryState,
@@ -457,6 +553,7 @@ fun ApexDriveShellScreen(
                             telemetry = telemetry,
                             units = unitPreferences,
                             telemetryClient = ets2Client,
+                            onOpenConnectionAndQr = onOpenSettings,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -484,6 +581,7 @@ fun ApexDriveShellScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -769,18 +867,73 @@ fun Ets2HybridCockpitView(
             }
         }
 
-        // Center Telemetry & Quick Cab Keys Column
+        // Center Telemetry & Quick Cab Keys Column (compacted telemetry frees space for Cruise + Aux controls)
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_center_col")
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_gear_tile"))
-                DigitalTileWidget("SPEED", "speedMps", telemetry, units, ets2Client.getMinMax("speedMps"), modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_speed_tile"))
-                DigitalTileWidget("FUEL", "fuelLiters", telemetry, units, ets2Client.getMinMax("fuelLiters"), accentColor = ApexPalette.AmberGlow, warnThreshold = 80f, warnBelow = true, modifier = Modifier.weight(0.95f).fillMaxHeight().testTag("hybrid_fuel_tile"))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.height(88.dp).fillMaxWidth()) {
+                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(0.85f).fillMaxHeight().testTag("hybrid_gear_tile"))
+                HybridMetricCard(
+                    title = "SPEED",
+                    binding = "speedMps",
+                    telemetry = telemetry,
+                    units = units,
+                    accentColor = ApexPalette.CyanTelemetry,
+                    progressFraction = if (telemetry.sdkActive && telemetry.rpmMax > 0f) (telemetry.rpm / telemetry.rpmMax).coerceIn(0f, 1f) else null,
+                    progressColor = if (telemetry.rpmRedline) ApexPalette.RedAlert else ApexPalette.GreenOk,
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_speed_tile")
+                )
+                HybridMetricCard(
+                    title = "FUEL",
+                    binding = "fuelLiters",
+                    telemetry = telemetry,
+                    units = units,
+                    accentColor = ApexPalette.AmberGlow,
+                    progressFraction = if (telemetry.sdkActive && telemetry.fuelCapacityLiters > 0f) (telemetry.fuelLiters / telemetry.fuelCapacityLiters).coerceIn(0f, 1f) else null,
+                    progressColor = if (telemetry.fuelWarning) ApexPalette.RedAlert else ApexPalette.AmberGlow,
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_fuel_tile")
+                )
             }
-            TelltaleBarWidget(telemetry = telemetry, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.height(54.dp).fillMaxWidth().testTag("hybrid_quick_row")) {
+
+            // Reclaimed space: Dedicated 4-button Cruise Control strip + Retarder/EngBrake/Wipers strip
+            CruiseControlStrip(
+                telemetry = telemetry,
+                units = units,
+                pendingButtons = pendingButtons,
+                telemetryClient = ets2Client,
+                haptics = hapticController,
+                compact = false,
+                modifier = Modifier.fillMaxWidth().height(42.dp).testTag("hybrid_cruise_strip")
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("hybrid_aux_strip")
+            ) {
+                listOf(
+                    "engine_brake_toggle" to "E-BRK",
+                    "retarder_down" to "RET -",
+                    "retarder_up" to "RET +",
+                    "wipers" to "WIPER"
+                ).forEach { (aid, shortLbl) ->
+                    Ets2KeymapCatalog.byId[aid]?.let { def ->
+                        Ets2ActionButton(
+                            actionDef = def,
+                            labelOverride = shortLbl,
+                            telemetry = telemetry,
+                            isPending = aid in pendingButtons,
+                            telemetryClient = ets2Client,
+                            haptics = hapticController,
+                            onBlockedFeedback = onBlockedBanner,
+                            minTouchSize = 44.dp,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
+                }
+            }
+
+            TelltaleBarWidget(telemetry = telemetry, modifier = Modifier.fillMaxWidth().height(32.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.height(50.dp).fillMaxWidth().testTag("hybrid_quick_row")) {
                 val quickIds = listOf("light_mode", "hazard", "cruise_toggle", "engine_crank")
                 quickIds.forEach { aid ->
                     Ets2KeymapCatalog.byId[aid]?.let { def ->
@@ -799,21 +952,38 @@ fun Ets2HybridCockpitView(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.95f)
                         .fillMaxHeight()
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(ApexPalette.SlateSurface)
                         .border(1.5.dp, ApexPalette.CyanTelemetry, RoundedCornerShape(10.dp))
                         .clickable { onOpenAllButtons() }
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
                         .testTag("hybrid_all_keys_btn")
                 ) {
-                    Text("ALL 58\nKEYS", color = ApexPalette.CyanTelemetry, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ApexPalette.CyanTelemetry.copy(alpha = 0.2f))
+                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                    ) {
+                        Text("58", color = ApexPalette.CyanTelemetry, fontSize = 7.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.GridView, contentDescription = "All 58 Cab Keys", tint = ApexPalette.CyanTelemetry, modifier = Modifier.size(15.dp))
+                        Text("KEYS", color = ApexPalette.CyanTelemetry, fontSize = 8.5.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
 
-        // Right: Gear + Turn R + Paddle + + Gas Pedal
+        // Right: Turn R (top symmetric) + Gear / Paddle + + Gas Pedal
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -821,33 +991,33 @@ fun Ets2HybridCockpitView(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier.fillMaxHeight()
+                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxHeight().padding(vertical = 4.dp)
             ) {
-                GearSelector(
-                    activeGear = secondaryState.gear,
-                    onGearSelected = { g ->
-                        updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.SelectGear(g)))
-                        hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
-                    },
-                    scale = 0.72f,
-                    modifier = Modifier.testTag("hybrid_gear_selector")
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GearSelector(
+                        activeGear = secondaryState.gear,
+                        onGearSelected = { g ->
+                            updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.SelectGear(g)))
+                            hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
+                        },
+                        scale = 0.68f,
+                        modifier = Modifier.testTag("hybrid_gear_selector")
+                    )
                     TurnIndicatorButton(
                         isRightArrow = true,
                         isActive = secondaryState.turnIndicatorRight,
                         onToggle = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ToggleRightIndicator)) },
                         sizeDp = 48.dp
                     )
-                    PaddleShifterView(
-                        isPlusSide = true,
-                        isActive = secondaryState.paddlePlusActive,
-                        onPress = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddlePlus)) },
-                        onRelease = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddlePlus)) },
-                        modifier = Modifier.width(34.dp).height(84.dp)
-                    )
                 }
+                PaddleShifterView(
+                    isPlusSide = true,
+                    isActive = secondaryState.paddlePlusActive,
+                    onPress = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.PressPaddlePlus)) },
+                    onRelease = { updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.ReleasePaddlePlus)) },
+                    modifier = Modifier.width(34.dp).height(84.dp)
+                )
             }
             AnalogPedalView(
                 pedalType = PedalType.ACCELERATOR,

@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -133,26 +134,34 @@ fun Ets2ButtonBoxView(
             }
         }
 
-        // Switchboard Grid: >= 68dp tall tactile switches
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 86.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            items(filteredActions, key = { it.actionId }) { def ->
-                Ets2ActionButton(
-                    actionDef = def,
-                    telemetry = telemetry,
-                    isPending = def.actionId in pendingButtons,
-                    telemetryClient = telemetryClient,
-                    haptics = haptics,
-                    onBlockedFeedback = onBlockedFeedback,
-                    modifier = Modifier.fillMaxWidth().height(72.dp)
-                )
+        // Switchboard Grid: >= 68dp tall tactile switches with bottom padding & scroll fade
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 86.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(filteredActions, key = { it.actionId }) { def ->
+                    Ets2ActionButton(
+                        actionDef = def,
+                        telemetry = telemetry,
+                        isPending = def.actionId in pendingButtons,
+                        telemetryClient = telemetryClient,
+                        haptics = haptics,
+                        onBlockedFeedback = onBlockedFeedback,
+                        modifier = Modifier.fillMaxWidth().height(72.dp)
+                    )
+                }
             }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, ApexPalette.MatteGridBg)))
+            )
         }
     }
 }

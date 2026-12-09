@@ -292,11 +292,11 @@ object ApexDashTemplates {
 
     val fullCabButtonBox = ApexDashProfile(
         id = "full-cab-button-box",
-        name = "Full Cab Button Box (24 Switches)",
+        name = "Quick Cab Preset (24 Keys)",
         pages = listOf(
             ApexDashPage(
                 id = "cab-switches",
-                name = "24 Cab Switches",
+                name = "24 Quick Keys",
                 widgets = listOf(
                     "ignition_toggle", "engine_crank", "parking_brake", "engine_brake_toggle", "retarder_up", "retarder_down",
                     "light_mode", "high_beam", "hazard", "beacon", "wipers", "air_horn",

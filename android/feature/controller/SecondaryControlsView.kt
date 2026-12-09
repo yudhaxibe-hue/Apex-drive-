@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -72,6 +74,7 @@ fun DPadControl(
         modifier = modifier
             .size(sizeDp)
             .clip(CircleShape)
+            .semantics { contentDescription = "D-Pad Navigation" }
             .background(
                 Brush.radialGradient(
                     colors = listOf(Color(0xFF23252C), Color(0xFF14161A))
@@ -180,9 +183,11 @@ fun TurnIndicatorButton(
         modifier = modifier
             .size(sizeDp)
             .clip(CircleShape)
+            .semantics { contentDescription = "D-Pad Navigation" }
             .background(Color(0xFF131519))
             .border(1.2.dp, Color(0xFF282C34), CircleShape)
             .clickable(onClick = onToggle)
+            .semantics { contentDescription = if (isRightArrow) "Right Turn Signal" else "Left Turn Signal" }
             .padding(5.dp)
             .clip(CircleShape)
             .background(
@@ -262,6 +267,19 @@ fun AuxSwitchButton(
     val outerShape = if (isCircular) CircleShape else RoundedCornerShape(11.dp)
     val innerShape = if (isCircular) CircleShape else RoundedCornerShape(8.dp)
 
+    val microLabel = when (iconType) {
+        AuxIconType.HEADLIGHTS -> "LIGHTS"
+        AuxIconType.CAMERA -> "CAM"
+        AuxIconType.FRONT_DIFF_LOCK -> "F-DIFF"
+        AuxIconType.REAR_DIFF_LOCK -> "R-DIFF"
+    }
+    val spokenLabel = when (iconType) {
+        AuxIconType.HEADLIGHTS -> "Headlights"
+        AuxIconType.CAMERA -> "Camera View"
+        AuxIconType.FRONT_DIFF_LOCK -> "Front Differential Lock"
+        AuxIconType.REAR_DIFF_LOCK -> "Rear Differential Lock"
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -270,6 +288,7 @@ fun AuxSwitchButton(
             .background(Color(0xFF131519))
             .border(1.dp, Color(0xFF272B33), outerShape)
             .clickable(onClick = onToggle)
+            .semantics { contentDescription = spokenLabel }
             .padding(4.dp)
             .clip(innerShape)
             .background(
@@ -287,30 +306,44 @@ fun AuxSwitchButton(
                 shape = innerShape
             )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxSize().padding(bottom = 2.dp)
+        ) {
+            Canvas(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val w = size.width
+                val h = size.height
 
-            // Top amber LED bar
-            val ledW = w * 0.28f
-            val ledH = 3f
-            drawRoundRect(
-                color = if (isActive) activeAmber else dimAmber,
-                topLeft = Offset((w - ledW) / 2f, h * 0.14f),
-                size = Size(ledW, ledH),
-                cornerRadius = CornerRadius(2f, 2f)
-            )
+                // Top amber LED bar
+                val ledW = w * 0.28f
+                val ledH = 3f
+                drawRoundRect(
+                    color = if (isActive) activeAmber else dimAmber,
+                    topLeft = Offset((w - ledW) / 2f, h * 0.14f),
+                    size = Size(ledW, ledH),
+                    cornerRadius = CornerRadius(2f, 2f)
+                )
 
-            val iconColor = if (isActive) activeAmber else Color(0xFF9EA6B3)
-            val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val centerY = h * 0.58f
+                val iconColor = if (isActive) activeAmber else Color(0xFF9EA6B3)
+                val stroke = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val centerY = h * 0.62f
 
-            when (iconType) {
-                AuxIconType.HEADLIGHTS -> drawHeadlightIcon(w, centerY, iconColor, stroke)
-                AuxIconType.CAMERA -> drawCameraIcon(w, centerY, iconColor, stroke)
-                AuxIconType.FRONT_DIFF_LOCK -> drawDiffLockIcon(w, h, isFront = true, color = iconColor)
-                AuxIconType.REAR_DIFF_LOCK -> drawDiffLockIcon(w, h, isFront = false, color = iconColor)
+                when (iconType) {
+                    AuxIconType.HEADLIGHTS -> drawHeadlightIcon(w, centerY, iconColor, stroke)
+                    AuxIconType.CAMERA -> drawCameraIcon(w, centerY, iconColor, stroke)
+                    AuxIconType.FRONT_DIFF_LOCK -> drawDiffLockIcon(w, h, isFront = true, color = iconColor)
+                    AuxIconType.REAR_DIFF_LOCK -> drawDiffLockIcon(w, h, isFront = false, color = iconColor)
+                }
             }
+            Text(
+                text = microLabel,
+                color = if (isActive) activeAmber else Color(0xFF9EA6B3),
+                fontSize = 6.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 7.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -476,7 +509,7 @@ fun EBrakeControl(
         animationSpec = tween(durationMillis = 160),
         label = "ebrake_lever"
     )
-    val ledColor = if (isEngaged) Color(0xFFFF3B30) else Color(0xFF00E676)
+    val ledColor = if (isEngaged) Color(0xFFFF3B30) else Color(0xFF64748B)
 
     Column(
         modifier = modifier
@@ -490,6 +523,7 @@ fun EBrakeControl(
                 shape = RoundedCornerShape(8.dp)
             )
             .clickable { onToggle() }
+            .semantics { contentDescription = if (isEngaged) "Parking Brake Engaged" else "Parking Brake Released" }
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -505,7 +539,7 @@ fun EBrakeControl(
                 Text("E-BRAKE", color = Color(0xFFE5E9F0), fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.ExtraBold, lineHeight = 11.sp)
                 Text(
                     text = if (isEngaged) "ENGAGED" else "RELEASED",
-                    color = if (isEngaged) Color(0xFFFF6B5E) else Color(0xFF7FA38D),
+                    color = if (isEngaged) Color(0xFFFF6B5E) else Color(0xFF94A3B8),
                     fontSize = 8.sp,
                     maxLines = 1,
                     fontWeight = FontWeight.Bold,
@@ -527,8 +561,8 @@ fun EBrakeControl(
             rotate(degrees = leverTiltDeg.value, pivot = pivot) {
                 val gripLeft = w * 0.14f
                 val gripRight = w * 0.86f
-                val armTop = h * 0.34f
-                val armH = 6.dp.toPx()
+                val armTop = h * 0.44f
+                val armH = 5.5.dp.toPx()
                 drawRoundRect(color = Color(0xFFCFD6E0), topLeft = Offset(gripLeft - 4.dp.toPx(), armTop + 1.dp.toPx()), size = Size(5.dp.toPx(), armH - 2.dp.toPx()), cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()))
                 drawRoundRect(color = Color(0xFF282C34), topLeft = Offset(gripLeft, armTop), size = Size(gripRight - gripLeft, armH), cornerRadius = corner)
                 drawRoundRect(color = Color(0xFF4B5160), topLeft = Offset(gripLeft, armTop), size = Size(gripRight - gripLeft, armH), cornerRadius = corner, style = Stroke(width = 0.8.dp.toPx()))
@@ -564,6 +598,7 @@ fun SteeringTrimBar(
             modifier = Modifier
                 .size(width = 44.dp, height = 30.dp)
                 .clip(RoundedCornerShape(12.dp))
+                .semantics { contentDescription = "Recalibrate Steering Center" }
                 .clickable(onClick = onRecalibrate)
         ) {
             Box(

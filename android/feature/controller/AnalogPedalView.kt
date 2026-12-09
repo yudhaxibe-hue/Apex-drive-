@@ -319,21 +319,24 @@ private fun DrawScope.drawReferencePedal(
     }
 
     val labelCenterY = plateY + plateH * 0.45f
+    val isNarrow = size.width < 68.dp.toPx()
     val textResult = textMeasurer.measure(
         text = labelText,
-        style = TextStyle(color = Color(0xFF2E333D), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+        style = TextStyle(color = Color(0xFF2E333D), fontSize = if (isNarrow) 8.5.sp else 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (isNarrow) 0.2.sp else 0.6.sp)
     )
     val textW = textResult.size.width.toFloat()
     val textH = textResult.size.height.toFloat()
     val textLeft = plateX + (plateW - textW) / 2f
-    val sideGap = 3.dp.toPx()
-    val dashLeftW = (textLeft - sideGap - slotX).coerceAtLeast(3.dp.toPx())
-    val dashRightX = textLeft + textW + sideGap
-    val dashRightW = (slotX + slotW - dashRightX).coerceAtLeast(3.dp.toPx())
-    val dashY = labelCenterY - slotH / 2f
+    if (!isNarrow) {
+        val sideGap = 3.dp.toPx()
+        val dashLeftW = (textLeft - sideGap - slotX).coerceAtLeast(3.dp.toPx())
+        val dashRightX = textLeft + textW + sideGap
+        val dashRightW = (slotX + slotW - dashRightX).coerceAtLeast(3.dp.toPx())
+        val dashY = labelCenterY - slotH / 2f
 
-    drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(slotX, dashY), size = Size(dashLeftW, slotH), cornerRadius = slotR)
-    drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(dashRightX, dashY), size = Size(dashRightW, slotH), cornerRadius = slotR)
+        drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(slotX, dashY), size = Size(dashLeftW, slotH), cornerRadius = slotR)
+        drawRoundRect(color = Color(0xFF20232A), topLeft = Offset(dashRightX, dashY), size = Size(dashRightW, slotH), cornerRadius = slotR)
+    }
     drawText(textLayoutResult = textResult, topLeft = Offset(textLeft, labelCenterY - textH / 2f))
 
     // 6. Integrated Outer Housing Edge Travel Gauge

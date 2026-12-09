@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val brakeSettingsState = mutableStateOf(PedalSettings())
     private val hapticSettingsState = mutableStateOf(HapticSettings())
     private val showSecondaryControlsState = mutableStateOf(true)
+    private val cockpitLayoutSettingsState = mutableStateOf(com.apexdrive.core.steering.CockpitLayoutSettings())
     private val unitPreferencesState = mutableStateOf(UnitPreferences())
     private val lifecyclePauseTokenState = mutableIntStateOf(0)
     private val externalCalibrationTickState = mutableIntStateOf(0)
@@ -149,6 +150,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             roadRumbleHapticsEnabled = prefs.getBoolean("haptic_road_rumble", true)
         )
         showSecondaryControlsState.value = prefs.getBoolean("show_secondary", true)
+        val savedLayoutStyle = runCatching {
+            com.apexdrive.core.steering.DriveLayoutStyle.valueOf(
+                prefs.getString("drive_layout_style", "CLASSIC") ?: "CLASSIC"
+            )
+        }.getOrDefault(com.apexdrive.core.steering.DriveLayoutStyle.CLASSIC)
+        cockpitLayoutSettingsState.value = com.apexdrive.core.steering.CockpitLayoutSettings(
+            driveLayoutStyle = savedLayoutStyle,
+            swapHandsLeftHanded = prefs.getBoolean("swap_hands_left_handed", false),
+            splitPedalsInWheelMode = prefs.getBoolean("split_pedals_wheel_mode", false)
+        )
         showOnboardingState.value = !prefs.getBoolean("onboarding_done_v2", false)
 
         if (prefs.getBoolean("units_imperial", false)) {
@@ -204,6 +215,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val brakeSettings by remember { brakeSettingsState }
                 val hapticSettings by remember { hapticSettingsState }
                 val showSecondary by remember { showSecondaryControlsState }
+                val cockpitLayout by remember { cockpitLayoutSettingsState }
                 val units by remember { unitPreferencesState }
                 val pauseToken by remember { lifecyclePauseTokenState }
                 val extCalTick by remember { externalCalibrationTickState }
@@ -242,6 +254,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     acceleratorSettings = accelSettings,
                     brakeSettings = brakeSettings,
                     showSecondaryControls = showSecondary,
+                    cockpitLayoutSettings = cockpitLayout,
                     lifecyclePauseToken = pauseToken,
                     externalCalibrationTick = extCalTick,
                     hapticController = hapticManager,
@@ -265,6 +278,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         steeringEngine.settings = updated
                         prefs.edit().putString("steer_input_mode", nextMode.name).apply()
                     },
+                    onPresetSelected = { preset ->
+                        val updated = preset.settings.copy(inputMode = activeSteeringSettings.inputMode)
+                        activeSteeringSettings = updated
+                        steeringEngine.settings = updated
+                        prefs.edit()
+                            .putFloat("steer_max_angle", updated.maxAngleDegrees)
+                            .putString("steer_curve", updated.responseCurve.name)
+                            .putFloat("steer_adapt_20", updated.adaptRatioAt20Percent)
+                            .putBoolean("steer_speed_damping", updated.speedAdaptiveDamping)
+                            .putFloat("steer_smoothing_sec", updated.smoothingTimeConstantSeconds)
+                            .apply()
+                    },
                     onStateUpdated = { state, secondary ->
                         latestControllerState = state
                         secondaryControlsState.value = secondary
@@ -284,6 +309,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         brakeSettings = brakeSettings,
                         hapticSettings = hapticSettings,
                         showSecondaryControls = showSecondary,
+                        cockpitLayoutSettings = cockpitLayout,
+                        onLayoutSettingsChanged = { nextLayout ->
+                            cockpitLayoutSettingsState.value = nextLayout
+                            prefs.edit()
+                                .putString("drive_layout_style", nextLayout.driveLayoutStyle.name)
+                                .putBoolean("swap_hands_left_handed", nextLayout.swapHandsLeftHanded)
+                                .putBoolean("split_pedals_wheel_mode", nextLayout.splitPedalsInWheelMode)
+                                .apply()
+                        },
                         telemetry = telemetry,
                         discoveredHosts = discoveredHosts,
                         isScanningHosts = isScanningHosts,
@@ -309,7 +343,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                 else -> Unit
                             }
                         },
-                        onReplayOnboarding = { showOnboardingState.value = true },
+                        onReplayOnboarding = {
+                            prefs.edit().putBoolean("onboarding_done_v2", false).apply()
+                            settingsVisible = false
+                            showOnboardingState.value = true
+                        },
                         onCalibrateNow = {
                             steeringEngine.calibrate(rawOrientation)
                             hapticManager.resetOnCalibration()
@@ -392,6 +430,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         window.decorView.post { configureFullscreenEdgeToEdge() }
     }
 
@@ -418,6 +461,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 if (!fastest.isNullOrBlank() && fastest != currentHostState.value) {
                     applyHostConnection(fastest, parsed.udpPort)
                 }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
         window.decorView.post { configureFullscreenEdgeToEdge() }

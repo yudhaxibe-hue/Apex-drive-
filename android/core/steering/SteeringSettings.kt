@@ -99,3 +99,14 @@ data class SteeringSettings(
         return deadZoneDegrees.coerceIn(0.0f, clampedMax * 0.4f)
     }
 }
+
+enum class DriveLayoutStyle(val label: String) {
+    CLASSIC("Classic"),
+    TWO_THUMB("Two-thumb (experimental)")
+}
+
+data class CockpitLayoutSettings(
+    val driveLayoutStyle: DriveLayoutStyle = DriveLayoutStyle.CLASSIC,
+    val swapHandsLeftHanded: Boolean = false,
+    val splitPedalsInWheelMode: Boolean = false
+)
