@@ -191,6 +191,14 @@
       </div>
     </section>
 
+    <section id="archive">
+      <div class="shell">
+        <h2>Previous Releases (Click to See Files to Download)</h2>
+        <p class="sec-sub">Need an earlier release? Expand any version below to download the Android APK, Windows Installer/Portable ZIP, or macOS DMG/PKG directly from GitHub Releases.</p>
+        <div id="archiveList" style="display:grid;gap:10px;"></div>
+      </div>
+    </section>
+
     <section id="pair">
       <div class="shell">
         <h2>Instant QR Pairing Link</h2>
@@ -355,10 +363,69 @@
       }
     }
 
+    async function loadArchiveReleases() {
+      const container = document.getElementById('archiveList');
+      const fallbackTags = ['v2.2.1', 'v2.2.0', 'v2.1.1', 'v2.0.1', 'v1.1.0', 'v1.0.0'];
+      let releases = [];
+      try {
+        const res = await fetch('https://api.github.com/repos/yudhaxibe-hue/Apex-drive-/releases');
+        if (res.ok) releases = await res.json();
+      } catch {}
+
+      if (!Array.isArray(releases) || releases.length === 0) {
+        releases = fallbackTags.map((tag) => ({
+          tag_name: tag,
+          name: 'ApexDrive ' + tag,
+          assets: [
+            'ApexDrive-Android.apk',
+            'ApexDrive-Windows-x64-Setup.exe',
+            'ApexDrive-Windows-x64-Portable.zip',
+            'ApexDrive-macOS-arm64.dmg',
+            'ApexDrive-macOS-arm64.pkg'
+          ].map((n) => ({
+            name: n,
+            browser_download_url: `https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/${tag}/${n}`
+          }))
+        }));
+      }
+
+      container.innerHTML = '';
+      releases.forEach((rel, idx) => {
+        const det = document.createElement('details');
+        det.className = 'card';
+        det.style.padding = '14px 18px';
+        if (idx === 0) det.open = false;
+
+        const sum = document.createElement('summary');
+        sum.style.cursor = 'pointer';
+        sum.style.fontWeight = '700';
+        sum.style.color = 'var(--text)';
+        sum.textContent = `${rel.tag_name}${idx === 0 ? ' (Latest)' : ''} — Click to see files to download`;
+
+        const list = document.createElement('div');
+        list.style.display = 'flex';
+        list.style.flexWrap = 'wrap';
+        list.style.gap = '8px';
+        list.style.marginTop = '12px';
+
+        (rel.assets || []).filter((a) => !a.name.endsWith('.json')).forEach((asset) => {
+          const a = document.createElement('a');
+          a.className = 'btn';
+          a.href = asset.browser_download_url;
+          a.textContent = asset.name + (asset.size ? ` (${formatBytes(asset.size)})` : '');
+          list.appendChild(a);
+        });
+
+        det.append(sum, list);
+        container.appendChild(det);
+      });
+    }
+
     document.getElementById('hostIpInput').addEventListener('input', updatePairQr);
     document.getElementById('hostPlatformInput').addEventListener('change', updatePairQr);
     updatePairQr();
     loadLatestRelease();
+    loadArchiveReleases();
     loadCatalog();
   </script>
 </body>

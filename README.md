@@ -1,60 +1,168 @@
 <p align="center">
-  <img src="shared/assets/apexdrive-logo.png" alt="ApexDrive" width="160" />
+  <img src="shared/assets/apexdrive-logo.png" alt="ApexDrive Logo" width="140" />
 </p>
 
-# ApexDrive
+<h1 align="center">ApexDrive</h1>
 
-**Wireless Smartphone Racing & ETS2 Cockpit Controller + Modular Telemetry Dashboard**  
-Turn an Android smartphone (**Honor 200 5G**) or mobile browser into a low-latency wireless steering wheel, pedal set, tactile button box, and customizable instrument cluster for **Windows PC** (ETS2/ATS) and **macOS (Apple Silicon)**.
+<p align="center">
+  <strong>Wireless Smartphone Racing &amp; ETS2/ATS Cockpit Controller + Modular Telemetry Dashboard</strong><br/>
+  Turn your Android phone or mobile browser into a low-latency wireless steering wheel, multi-touch analog pedal set, 58-key cab button box, and live instrument cluster for <strong>Windows PC</strong> and <strong>macOS (Apple Silicon)</strong>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest">
+    <img src="https://img.shields.io/badge/Latest%20Release-v2.2.1-f59e0b?style=for-the-badge" alt="Latest Release v2.2.1" />
+  </a>
+  <a href="https://apexdrive.space.fast/">
+    <img src="https://img.shields.io/badge/Download%20Hub-apexdrive.space.fast-22d3ee?style=for-the-badge" alt="ApexDrive Hub" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-minSdk%2026-10b981?style=for-the-badge" alt="Android minSdk 26" />
+  <img src="https://img.shields.io/badge/Windows%20x64-.NET%208%20%2B%20ViGEm-3b82f6?style=for-the-badge" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-a855f7?style=for-the-badge" alt="macOS arm64" />
+</p>
+
+<p align="center">
+  <img src="shared/assets/cockpit-hero.jpg" alt="ApexDrive Truck Cockpit" width="760" />
+</p>
 
 ---
 
-## Direct Install Packages (Click to Download → Double-Click / Tap to Install)
+## Latest Installers (`v2.2.1`)
 
-| Platform | Package | Install |
+> **Download Hub:** [https://apexdrive.space.fast/](https://apexdrive.space.fast/) (includes live SHA-256 checksums, QR pairing generator, and cloud `.apexdash` catalog)
+
+| Platform | Package | Direct Download | Notes |
+|---|---|---|---|
+| **Android (APK)** | `ApexDrive-Android.apk` | [Download APK (v2.2.1)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk) | Signed with persistent release key (`minSdk 26`). Uninstall old debug-signed `v1.x`/`v2.0.1` once if upgrading. |
+| **Windows (x64 Setup)** | `ApexDrive-Windows-x64-Setup.exe` | [Download Setup.exe (v2.2.1)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe) | Self-contained `.NET 8` WPF companion, ViGEmBus Xbox 360 driver support, `scs-sdk-plugin` telemetry, and firewall helper. |
+| **Windows (Portable)** | `ApexDrive-Windows-x64-Portable.zip` | [Download Portable ZIP (v2.2.1)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip) | Extract and run `ApexDrive.Windows.exe` directly. |
+| **macOS (Apple Silicon)** | `ApexDrive-macOS-arm64.dmg` | [Download DMG (v2.2.1)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg) | Drag `ApexDrive Companion.app` to Applications. |
+| **macOS (Installer)** | `ApexDrive-macOS-arm64.pkg` | [Download PKG (v2.2.1)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg) | Double-click macOS package installer. |
+
+---
+
+## Previous Versions (Click to See Files to Download)
+
+<details>
+<summary><strong>Version v2.2.0</strong> — Click to see files to download (UI/UX Overhaul A1–D1, Cruise Control, Two-Thumb DRIVE)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.0/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.0/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.0/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.0/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.0/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v2.2.0 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v2.2.0)
+
+</details>
+
+<details>
+<summary><strong>Version v2.1.1</strong> — Click to see files to download (MagicOS DecorView Crash Fix &amp; Persistent Release Key)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.1.1/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.1.1/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.1.1/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.1.1/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.1.1/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v2.1.1 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v2.1.1)
+
+</details>
+
+<details>
+<summary><strong>Version v2.0.1</strong> — Click to see files to download (Pro Truck Cockpit, 180° ETS2 Adapt, QR Pairing)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.0.1/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.0.1/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.0.1/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.0.1/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.0.1/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v2.0.1 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v2.0.1)
+
+</details>
+
+<details>
+<summary><strong>Version v1.1.0</strong> — Click to see files to download (ETS2 Modular Telemetry Dashboard &amp; Button Box)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.1.0/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.1.0/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.1.0/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.1.0/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.1.0/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v1.1.0 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v1.1.0)
+
+</details>
+
+<details>
+<summary><strong>Version v1.0.0</strong> — Click to see files to download (Initial Multi-Platform Release)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.0.0/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.0.0/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.0.0/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.0.0/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v1.0.0/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v1.0.0 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v1.0.0)
+
+</details>
+
+---
+
+## What's New in `v2.2.x`
+
+- **Live Cruise Control (`CC -`, `CRUISE`, `CC +`, `RES`) in DRIVE & HYBRID**: Adjust and resume cruise speed directly while steering without switching screens, backed by full Windows (`PageUp`/`PageDown`/`Home`/`End`) and macOS keymap parity.
+- **Compacted HYBRID Cockpit**: Reclaimed empty telemetry space for dedicated Cruise Control and quick Engine Brake / Retarder / Wipers controls alongside symmetric turn blinkers, `KM/H` & `L` readouts, and a 1-row telltale strip.
+- **Optional Two-Thumb DRIVE Layout (`D1`)**: Switch between **Classic** (default) and **Two-thumb (experimental)** in *Settings → Pedals & Haptics*, with **Swap hands (left-handed)** and **Split pedals in wheel mode** toggles.
+- **Full-Bleed Cutout & Overlap-Free UI**: `SHORT_EDGES` cutout support removes asymmetric camera black bars, `SIM DASH` scales cleanly across all 4 starter presets, and `Edit Layout` adds `+ Add Widget`, resize handles, magnetic grid snap, and alignment guides.
+
+---
+
+## Core Architecture & Protocols
+
+| Subsystem | Channel / Port | Details |
 |---|---|---|
-| **Windows (x64)** | [`ApexDrive-Windows-x64-Setup.exe`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe) | Double-click `.exe` installer (includes self-contained companion, web cockpit & firewall helper) |
-| **Windows (Portable)** | [`ApexDrive-Windows-x64-Portable.zip`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip) | Extract and double-click `ApexDrive.Windows.exe` |
-| **macOS (Apple Silicon)** | [`ApexDrive-macOS-arm64.dmg`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg) · [`ApexDrive-macOS-arm64.pkg`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg) | Open `.dmg` & drag to Applications, or double-click `.pkg` |
-| **Android (APK)** | [`ApexDrive-Android.apk`](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk) | Download on phone & tap to install |
-
-All release installers are published on the [GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest) page via `.github/workflows/release.yml`.
+| **Driving Stream** | UDP `:53535` / WS `:53536` | 56-byte Big-Endian `APEX` packet (`50–120 Hz`), IEEE 802.3 CRC32, `ACK1` RTT echo, `200 ms` dead-man watchdog |
+| **ETS2 Telemetry & Cab Keys** | WebSocket `:53537` | JSON v1 (`30 Hz` deltas + `1 Hz` snapshot), idempotent CRC32 cab button events (`58` actions), `1500 ms` watchdog |
+| **LAN Host Discovery** | UDP `:53538` + mDNS | Automatic Wi-Fi discovery + `apexdrive://pair` QR code deep link |
+| **Web Cockpit PWA** | HTTP `:5173` / `:3000` | Responsive `.apexdash` modular dashboard editor, QR chunk sharing, 7 widget types |
 
 ---
 
 ## Key Features
-1. **Quaternion Motion Steering (`SteeringEngine`)**: Relative neutral calibration ($q_r = q_0^{-1} \cdot q$), swing-twist Z-axis isolation, continuous phase unwrapping, `±45°` physical tilt lock, `±2°` center deadzone, progressive curves, and `±135°` synchronized wheel visualization.
-2. **Universal PS5 DualSense-Inspired Haptics (`HapticEngine`)**: Non-blocking off-UI vibrator architecture with `5–10 ms` wheel detent ticks, `8 ms` center notch at `0°`, `30–40 ms` double-pulse steering lock bump stops, `5–18 ms` progressive pedal resistance + `100%` bump, `25–35 ms` PRND/E-Brake mechanical clunks, and `10–15 ms` switch tactile clicks.
-3. **Brushed-Metal Multi-Touch Analog Pedals**: Independent `0.0–1.0` floating-point travel tracks for Brake & Gas with safe immediate return-to-zero on release/pause/disconnect.
-4. **Low-Latency Wireless Telemetry & Watchdog (`APEX` 56B / `ACK1` 12B)**: `~5–7 ms` local Wi-Fi RTT, CRC32 integrity, NaN/Inf wire sanitization, random session IDs, and `200 ms` dead-man watchdog key neutralization.
-5. **macOS Companion (`ApexDrive.app`)**: Real-time input monitor, Accessibility-gated `CGEvent` [`KeyboardMouseAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/KeyboardMouse/KeyboardMouseAdapter.swift), fail-closed JSON v1 [`ProfileStore`](file:///Users/yudha/Documents/ApexDrive/macos/Core/Profiles/ProfileStore.swift), offline browser focus test track, and empirically probed [`VirtualGamepadAdapter`](file:///Users/yudha/Documents/ApexDrive/macos/Adapters/VirtualGamepad/VirtualGamepadAdapter.swift) boundary (`BLOCKED` in M5 pending Apple HID entitlement).
+
+1. **Quaternion Motion Steering (`SteeringEngine`)**: Relative neutral calibration ($q_r = q_0^{-1} \cdot q$), swing-twist Z-axis isolation, continuous phase unwrapping, `±2°` deadzone, `LINEAR` / `PROGRESSIVE` / `ETS2_ADAPT` curves, and 4 built-in presets (*ETS2 180° Adapt*, *ATS Highway*, *Assetto Corsa Track*, *BeamNG Rally*).
+2. **DualSense-Inspired Haptics (`HapticEngine`)**: Dedicated off-UI vibrator thread with `10°` wheel detents, center notch, `±45°` double-pulse lock thuds, progressive pedal resistance, mechanical PRND/E-Brake clunks, and live speed/RPM road rumble.
+3. **Brushed-Metal Multi-Touch Pedals**: Independent `PointerId` tracking (`0.0–1.0`) for Brake & Gas with immediate fail-safe return-to-zero on release, pause, or watchdog timeout.
+4. **Windows Companion (`ApexDrive.Windows`)**: `.NET 8` WPF host reading `RenCloud/scs-sdk-plugin` (`Local\SCSTelemetry`) or Funbit relay (`:25555`), injecting Xbox 360 axes via `ViGEmBus` (with 40 ms PWM `SendInput` fallback) and `controls.sii` verification.
+5. **macOS Companion (`ApexDrive.app`)**: Apple Silicon menu bar & dashboard host with Accessibility-gated `CGEvent` keyboard/mouse injection and fail-closed JSON v1 game profiles.
 
 ---
 
 ## Documentation & Guides
-- **Setup, Pairing & First Live Test Guide (incl. *Bus Simulator Indonesia*):** [`docs/guides/setup_and_pairing.md`](file:///Users/yudha/Documents/ApexDrive/docs/guides/setup_and_pairing.md)
-- **Troubleshooting, Privacy & Uninstall:** [`docs/guides/troubleshooting_and_uninstall.md`](file:///Users/yudha/Documents/ApexDrive/docs/guides/troubleshooting_and_uninstall.md)
-- **M7 Hardening, Performance Benchmarks & Release Report:** [`docs/testing/m7_hardening_and_performance_report.md`](file:///Users/yudha/Documents/ApexDrive/docs/testing/m7_hardening_and_performance_report.md)
-- **Game Compatibility Matrix:** [`docs/compatibility/game_compatibility_matrix.md`](file:///Users/yudha/Documents/ApexDrive/docs/compatibility/game_compatibility_matrix.md)
-- **M5 Virtual Gamepad Feasibility Evaluation:** [`docs/decisions/m5_virtual_gamepad_feasibility.md`](file:///Users/yudha/Documents/ApexDrive/docs/decisions/m5_virtual_gamepad_feasibility.md)
-- **Architecture Decisions & Status Board:** [`ARCHITECTURE_DECISIONS.md`](file:///Users/yudha/Documents/ApexDrive/ARCHITECTURE_DECISIONS.md) • [`IMPLEMENTATION_STATUS.md`](file:///Users/yudha/Documents/ApexDrive/IMPLEMENTATION_STATUS.md)
+
+- **Full Technical & User Manual (Word `.docx`):** [`docs/ApexDrive-Documentation.docx`](file:///Users/yudha/Documents/ApexDrive/docs/ApexDrive-Documentation.docx)
+- **ETS2 Windows Companion & Dashboard Guide:** [`docs/guides/ets2_windows_dashboard_guide.md`](file:///Users/yudha/Documents/ApexDrive/docs/guides/ets2_windows_dashboard_guide.md)
+- **Setup, Pairing & Live Test Guide:** [`docs/guides/setup_and_pairing.md`](file:///Users/yudha/Documents/ApexDrive/docs/guides/setup_and_pairing.md)
+- **ETS2 Telemetry & Button Box Protocol (`:53537`):** [`docs/protocol/ets2_telemetry_buttonbox_protocol.md`](file:///Users/yudha/Documents/ApexDrive/docs/protocol/ets2_telemetry_buttonbox_protocol.md)
+- **Binary Protocol Specification (`:53535`):** [`docs/protocol/protocol_specification.md`](file:///Users/yudha/Documents/ApexDrive/docs/protocol/protocol_specification.md)
+- **Troubleshooting & Uninstall:** [`docs/guides/troubleshooting_and_uninstall.md`](file:///Users/yudha/Documents/ApexDrive/docs/guides/troubleshooting_and_uninstall.md)
 
 ---
 
-## Building & Verifying
+## Building & Testing from Source
 
-### macOS Companion & Core Tests
+### Android Controller
 ```bash
-cd /Users/yudha/Documents/ApexDrive/macos
-CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/swift-cache \
-  swift test -Xswiftc -module-cache-path -Xswiftc /tmp/swift-cache --scratch-path /tmp/apexdrive-swift-build
-/Users/yudha/Documents/ApexDrive/macos/scripts/build_app.sh
-swift -module-cache-path /tmp/swift-cache /Users/yudha/Documents/ApexDrive/tools/protocol-test/MotionEngineTests.swift
+cd android
+./gradlew testDebugUnitTest assembleRelease --no-daemon
 ```
 
-### Android Controller (`Honor 200 5G`)
+### macOS Companion
 ```bash
-cd /Users/yudha/Documents/ApexDrive/android
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17
-/opt/homebrew/bin/gradle testDebugUnitTest installDebug --no-daemon
+cd macos
+swift test
+./scripts/build_app.sh
+```
+
+### Web Cockpit PWA
+```bash
+node --test web/test/*.test.js
+npm --prefix web run build
 ```
