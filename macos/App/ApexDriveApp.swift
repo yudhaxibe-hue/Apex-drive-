@@ -933,7 +933,7 @@ struct ConnectionView: View {
                                     .font(.title3.monospaced().bold())
                                     .foregroundColor(.cyan)
                             }
-                            Toggle("Stream Built-In ETS2 Test Telemetry (:53537)", isOn: Binding(
+                            Toggle("Demo Mode: Stream Fake Test Telemetry (:53537) — OFF for real driving", isOn: Binding(
                                 get: { coordinator.useSimulatorTelemetry },
                                 set: { coordinator.useSimulatorTelemetry = $0 }
                             ))

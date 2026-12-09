@@ -22,6 +22,11 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
     private var telemetryTimer: DispatchSourceTimer?
     private var simTick: Int = 0
     private var telemetrySeq: UInt64 = 1
+    private var simCruiseOn: Bool = false
+    private var simCruiseKmh: Double = 80.0
+    private var simLightsOn: Bool = false
+    private var simHazardOn: Bool = false
+    private var simWipersOn: Bool = false
 
     public init(port: UInt16 = 53537) {
         self.port = port
@@ -136,6 +141,18 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
 
         let res = delegate?.telemetryServerDidReceiveButton(buttonId: buttonId, action: action, sessionId: sessionId, seq: seq)
             ?? (status: "blocked", reason: "No handler")
+        if useSimulatorTelemetry && res.status == "ok" {
+            switch buttonId {
+            case "cruise_toggle": simCruiseOn.toggle()
+            case "cruise_speed_up": simCruiseKmh = min(140.0, simCruiseKmh + 5.0)
+            case "cruise_speed_down": simCruiseKmh = max(30.0, simCruiseKmh - 5.0)
+            case "cruise_resume": simCruiseOn = true
+            case "light_mode": simLightsOn.toggle()
+            case "hazard": simHazardOn.toggle()
+            case "wipers": simWipersOn.toggle()
+            default: break
+            }
+        }
         sendAck(conn: conn, sessionId: sessionId, seq: seq, buttonId: buttonId, status: res.status, reason: res.reason)
     }
 
@@ -175,9 +192,11 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             "airPressurePsi": active ? 116.0 : 0.0,
             "waterTempC": active ? 84.0 : 20.0,
             "batteryVoltage": active ? 27.6 : 0.0,
-            "lightsBeamLow": active,
-            "cruiseControlOn": active,
-            "cruiseControlKmh": active ? 80.0 : 0.0,
+            "lightsBeamLow": active && simLightsOn,
+            "lightsHazard": active && simHazardOn,
+            "wipersOn": active && simWipersOn,
+            "cruiseControlOn": active && simCruiseOn,
+            "cruiseControlKmh": (active && simCruiseOn) ? simCruiseKmh : 0.0,
             "retarderLevel": 0
         ]
         let frame: [String: Any] = [
