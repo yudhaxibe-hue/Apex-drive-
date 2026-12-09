@@ -53,6 +53,7 @@ public sealed class CompanionCoordinator : IDisposable
     private volatile bool _isEmergencyDisabled;
     private volatile bool _useSimulator;
     private volatile bool _forceSnapshotNext;
+    private volatile string _profileOverride = "auto";
     private ForegroundProcessInfo _foreground = new("", 0, false, false);
     private Ets2TelemetrySnapshot _latestTelemetry = new();
     private ControllerPacket? _latestDrivingPacket;
@@ -70,6 +71,27 @@ public sealed class CompanionCoordinator : IDisposable
             LogAdded?.Invoke($"Telemetry source switched to: {(value ? "Fake-ETS2 Simulator" : "Live RenCloud/Funbit")}");
         }
     }
+
+    public string ProfileOverride
+    {
+        get => _profileOverride;
+        set
+        {
+            string normalized = string.IsNullOrWhiteSpace(value) ? "auto" : value.Trim().ToLowerInvariant();
+            if (_profileOverride == normalized) return;
+            _profileOverride = normalized;
+            ReleaseAll($"Profile mode switched to {normalized}");
+            LogAdded?.Invoke($"Active profile mode: {normalized}");
+            PublishView();
+        }
+    }
+
+    public GameProfile? ResolveActiveProfile() => _profileOverride switch
+    {
+        "ets2" => _profileStore.GetByGameKind("ets2"),
+        "gtav" => _profileStore.GetByGameKind("gtav"),
+        _ => _profileStore.MatchForeground(_foreground.ProcessName, _foreground.WindowTitle)
+    };
 
     public bool IsEmergencyDisabled => _isEmergencyDisabled;
 
@@ -188,7 +210,7 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
-        var profile = _profileStore.MatchProcess(_foreground.ProcessName);
+        var profile = ResolveActiveProfile();
         if (profile is null || _foreground.HasUipiBlockedElevationMismatch)
         {
             _analogAdapter.Neutralize();
@@ -196,7 +218,14 @@ public sealed class CompanionCoordinator : IDisposable
         }
 
         _analogAdapter.ApplyAnalog(packet.Steering, packet.Accelerator, packet.Brake);
-        _buttonBox.ApplyDrivingDiscreteControls(packet, _latestTelemetry);
+        if (string.Equals(profile.GameKind, "gtav", StringComparison.OrdinalIgnoreCase))
+        {
+            _buttonBox.ApplyGtaVDrivingDiscreteControls(packet);
+        }
+        else
+        {
+            _buttonBox.ApplyDrivingDiscreteControls(packet, _latestTelemetry);
+        }
     }
 
     private void OnWsButtonBoxMessage(string json, string remoteIp, Func<string, Task> reply)
@@ -239,7 +268,7 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
-        var profile = _profileStore.MatchProcess(_foreground.ProcessName);
+        var profile = ResolveActiveProfile();
         if (profile is null || !profile.EnableButtonBox)
         {
             _ = reply(ButtonBoxProtocol.SerializeAck(evt.SessionId, evt.Sequence, evt.ButtonId, "blocked", $"Target '{_foreground.ProcessName}' not focused/configured"));
@@ -288,9 +317,9 @@ public sealed class CompanionCoordinator : IDisposable
     private void RefreshForeground()
     {
         var next = ForegroundWindowWatcher.GetForegroundProcess();
-        bool changed = next.ProcessName != _foreground.ProcessName;
+        bool changed = next.ProcessName != _foreground.ProcessName || next.WindowTitle != _foreground.WindowTitle;
         _foreground = next;
-        if (changed && _profileStore.MatchProcess(next.ProcessName) is null)
+        if (changed && ResolveActiveProfile() is null)
         {
             _analogAdapter.Neutralize();
             _buttonBox.ReleaseAllHeld("Foreground left target game");
@@ -300,11 +329,20 @@ public sealed class CompanionCoordinator : IDisposable
     private void PublishView()
     {
         var m = _session.SnapshotMetrics();
-        var profile = _profileStore.MatchProcess(_foreground.ProcessName);
+        var profile = ResolveActiveProfile();
+        string fgProc = string.IsNullOrWhiteSpace(_foreground.ProcessName) ? "None" : $"{_foreground.ProcessName}.exe";
+        string fgTitle = string.IsNullOrWhiteSpace(_foreground.WindowTitle)
+            ? ""
+            : (_foreground.WindowTitle.Length > 48 ? _foreground.WindowTitle[..48] + "..." : _foreground.WindowTitle);
+        string fgDisplay = string.IsNullOrEmpty(fgTitle) ? fgProc : $"{fgProc} — {fgTitle}";
+        string modeLabel = _isEmergencyDisabled
+            ? "EMERGENCY DISABLED"
+            : (profile is not null ? $"ACTIVE ({profile.GameKind.ToUpperInvariant()})" : "IDLE (Focus ETS2 / GTA V)");
+
         StateUpdated?.Invoke(new CompanionStateView
         {
-            ActiveMode = _isEmergencyDisabled ? "EMERGENCY DISABLED" : (profile is not null ? "ACTIVE" : "IDLE (Focus ETS2)"),
-            ForegroundProcess = string.IsNullOrWhiteSpace(_foreground.ProcessName) ? "None" : $"{_foreground.ProcessName}.exe",
+            ActiveMode = modeLabel,
+            ForegroundProcess = fgDisplay,
             MatchedProfile = profile?.DisplayName ?? "None (Safe Fail-Closed)",
             ElevationWarning = _foreground.HasUipiBlockedElevationMismatch
                 ? "WARNING: Target game is elevated (Admin) — restart ApexDrive as Administrator!"

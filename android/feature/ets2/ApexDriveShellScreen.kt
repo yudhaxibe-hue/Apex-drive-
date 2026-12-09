@@ -125,10 +125,15 @@ fun ApexDriveShellScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(telemetry.sdkActive) {
+    LaunchedEffect(telemetry.sdkActive, telemetry.gameName) {
         if (telemetry.sdkActive && !autoSwitchedOnce && activeMode == ApexDriveMode.DRIVE) {
             autoSwitchedOnce = true
-            localBanner = "ETS2 Telemetry Active — switch to HYBRID or CLUSTER in the Cab Menu anytime"
+            val isGta = telemetry.gameName.contains("GTA", ignoreCase = true)
+            localBanner = if (isGta) {
+                "GTA V Active — DRIVE mode ready"
+            } else {
+                "ETS2 Telemetry Active — switch to HYBRID or CLUSTER in the Cab Menu anytime"
+            }
         }
     }
 
@@ -320,11 +325,12 @@ fun ApexDriveShellScreen(
                     Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = ApexPalette.AmberGlow, modifier = Modifier.size(18.dp))
                 }
 
-                // Live Connection Pill
+                // Live Connection Pill (fixed min width + tnum prevents 1->2->3 digit ms horizontal jitter)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
+                        .widthIn(min = 104.dp)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(ApexPalette.SlateSurface)
@@ -343,8 +349,10 @@ fun ApexDriveShellScreen(
                         color = ApexPalette.TextPrimary,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
@@ -374,6 +382,36 @@ fun ApexDriveShellScreen(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (isConnectedToPc || telemetry.wsConnected || telemetry.sdkActive) {
+                        val upperGame = telemetry.gameName.uppercase()
+                        val gameLabel = when {
+                            upperGame.contains("GTA") -> "GTA V"
+                            upperGame.contains("ATS") -> "ATS"
+                            upperGame.contains("ETS") || upperGame.contains("EURO TRUCK") -> "ETS2"
+                            else -> telemetry.gameName.ifBlank { "ETS2" }.take(8)
+                        }
+                        val gameColor = if (gameLabel == "GTA V") ApexPalette.GreenOk else ApexPalette.CyanTelemetry
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(gameColor.copy(alpha = 0.14f))
+                                .border(1.dp, gameColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp)
+                                .testTag("active_game_badge")
+                        ) {
+                            Text(
+                                text = gameLabel,
+                                color = gameColor,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -873,7 +911,7 @@ fun Ets2HybridCockpitView(
             modifier = Modifier.weight(1f).fillMaxHeight().testTag("hybrid_center_col")
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.height(88.dp).fillMaxWidth()) {
-                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(0.85f).fillMaxHeight().testTag("hybrid_gear_tile"))
+                GearDrivetrainWidget(telemetry = telemetry, modifier = Modifier.weight(0.95f).fillMaxHeight().testTag("hybrid_gear_tile"))
                 HybridMetricCard(
                     title = "SPEED",
                     binding = "speedMps",
@@ -962,22 +1000,25 @@ fun Ets2HybridCockpitView(
                         .padding(horizontal = 4.dp, vertical = 3.dp)
                         .testTag("hybrid_all_keys_btn")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(ApexPalette.CyanTelemetry.copy(alpha = 0.2f))
-                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                    ) {
-                        Text("58", color = ApexPalette.CyanTelemetry, fontSize = 7.sp, fontWeight = FontWeight.Black)
-                    }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                        modifier = Modifier.padding(top = 6.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
-                        Icon(Icons.Rounded.GridView, contentDescription = "All 58 Cab Keys", tint = ApexPalette.CyanTelemetry, modifier = Modifier.size(15.dp))
-                        Text("KEYS", color = ApexPalette.CyanTelemetry, fontSize = 8.5.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.GridView, contentDescription = "All 58 Cab Keys", tint = ApexPalette.CyanTelemetry, modifier = Modifier.size(13.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(ApexPalette.CyanTelemetry.copy(alpha = 0.22f))
+                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                            ) {
+                                Text("58", color = ApexPalette.CyanTelemetry, fontSize = 7.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                            }
+                        }
+                        Text("KEYS", color = ApexPalette.CyanTelemetry, fontSize = 8.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -998,8 +1039,17 @@ fun Ets2HybridCockpitView(
                     GearSelector(
                         activeGear = secondaryState.gear,
                         onGearSelected = { g ->
-                            updateSecondaryState(ControllerStateMachine.reduce(secondaryState, ControllerAction.SelectGear(g)))
-                            hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, true)
+                            val prev = secondaryState
+                            val next = ControllerStateMachine.reduce(prev, ControllerAction.SelectGear(g))
+                            updateSecondaryState(next)
+                            hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, changed = (next.gear != prev.gear))
+                            val gearCmd = when (g) {
+                                GearPosition.PARK -> "gear_park"
+                                GearPosition.REVERSE -> "gear_reverse"
+                                GearPosition.NEUTRAL -> "gear_neutral"
+                                GearPosition.DRIVE -> "gear_drive"
+                            }
+                            ets2Client.sendButtonEvent(gearCmd, "tap")
                         },
                         scale = 0.68f,
                         modifier = Modifier.testTag("hybrid_gear_selector")

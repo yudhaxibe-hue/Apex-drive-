@@ -407,29 +407,34 @@ fun RpmLedBarWidget(
 fun GearDrivetrainWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF131720))
             .border(1.dp, Color(0xFF283040), RoundedCornerShape(10.dp))
-            .padding(6.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         Text(
             if (telemetry.sdkActive) telemetry.gearLabel else "--",
             color = Color(0xFFFF9900),
-            fontSize = 30.sp,
+            fontSize = 23.sp,
+            lineHeight = 25.sp,
             fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
         )
         Text(
             if (telemetry.sdkActive) telemetry.rangeText else "OFFLINE",
             color = Color(0xFF8A96A8),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 8.5.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            PillTag("RET ${telemetry.retarderLevel}", telemetry.sdkActive && telemetry.retarderLevel > 0, Color(0xFFFF9900))
-            PillTag("ENG BRK", telemetry.sdkActive && telemetry.motorBrake, Color(0xFFFF9900))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            PillTag("RET ${telemetry.retarderLevel}", telemetry.sdkActive && telemetry.retarderLevel > 0, Color(0xFFFF9900), fontSize = 7.sp, hPad = 3.dp, vPad = 1.dp)
+            PillTag("E-BRK", telemetry.sdkActive && telemetry.motorBrake, Color(0xFFFF9900), fontSize = 7.sp, hPad = 3.dp, vPad = 1.dp)
         }
     }
 }
@@ -691,7 +696,7 @@ fun Ets2ActionButton(
                     }
                 )
             }
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
     ) {
         if (isPending) {
             CircularProgressIndicator(
@@ -706,7 +711,7 @@ fun Ets2ActionButton(
         ) {
             val density = LocalDensity.current
             val iconSize = (maxHeight * 0.34f).coerceIn(14.dp, 24.dp)
-            val labelSp = with(density) { (maxHeight * 0.16f).coerceIn(9.dp, 11.dp).toSp() }
+            val labelSp = with(density) { (maxHeight * 0.15f).coerceIn(8.dp, 10.dp).toSp() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),

@@ -76,8 +76,8 @@ jobs:
 
       - name: Build App Bundle, DMG & PKG
         run: |
-          TAG="${GITHUB_REF_NAME:-v2.2.1}"
-          if [[ "$TAG" != v* ]]; then TAG="v2.2.1"; fi
+          TAG="${GITHUB_REF_NAME:-v2.2.2}"
+          if [[ "$TAG" != v* ]]; then TAG="v2.2.2"; fi
           export APEXDRIVE_VERSION="${TAG#v}"
           chmod +x macos/scripts/build_app.sh
           ./macos/scripts/build_app.sh

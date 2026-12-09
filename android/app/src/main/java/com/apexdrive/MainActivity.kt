@@ -221,14 +221,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val extCalTick by remember { externalCalibrationTickState }
                 val onboardingVisible by remember { showOnboardingState }
 
-                var latestControllerState by remember { mutableStateOf(ControllerState.neutral()) }
+                val latestControllerRef = remember { java.util.concurrent.atomic.AtomicReference(ControllerState.neutral()) }
                 val latestSecondaryState by remember { secondaryControlsState }
                 var activeSteeringSettings by remember { mutableStateOf(steeringEngine.settings) }
 
-                // Continuous 60 Hz UDP telemetry transmission
+                // Continuous 60 Hz UDP telemetry transmission (without triggering root Compose recompositions)
                 LaunchedEffect(Unit) {
                     while (isActive) {
-                        udpSender.sendState(latestControllerState, latestSecondaryState)
+                        udpSender.sendState(latestControllerRef.get(), latestSecondaryState)
                         delay(16L)
                     }
                 }
@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             .apply()
                     },
                     onStateUpdated = { state, secondary ->
-                        latestControllerState = state
+                        latestControllerRef.set(state)
                         secondaryControlsState.value = secondary
                         udpSender.sendState(state, secondary)
                     },

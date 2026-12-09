@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using QRCoder;
 
@@ -84,6 +85,14 @@ public partial class MainWindow : Window
 
     private void ChkSimulator_Changed(object sender, RoutedEventArgs e) =>
         _coordinator.UseSimulator = ChkSimulator.IsChecked == true;
+
+    private void CmbProfileMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CmbProfileMode.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+        {
+            _coordinator.ProfileOverride = tag;
+        }
+    }
 
     private void BtnVerifyControls_Click(object sender, RoutedEventArgs e)
     {

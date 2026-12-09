@@ -16,16 +16,43 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
     public private(set) var connectedClientCount: Int = 0
     public var useSimulatorTelemetry: Bool = false
 
+    private enum SimGearMode {
+        case park
+        case reverse
+        case neutral
+        case drive
+    }
+
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "com.apexdrive.telemetry53537", qos: .userInteractive)
     private var clients: [ObjectIdentifier: NWConnection] = [:]
     private var telemetryTimer: DispatchSourceTimer?
     private var simTick: Int = 0
     private var telemetrySeq: UInt64 = 1
+    private var simEngineOn: Bool = true
+    private var simParkingBrake: Bool = true
     private var simCruiseOn: Bool = false
     private var simCruiseKmh: Double = 80.0
+    private var simSpeedKmh: Double = 0.0
+    private var simRpm: Double = 650.0
+    private var simThrottle: Double = 0.0
+    private var simBrake: Double = 0.0
+    private var simGearMode: SimGearMode = .park
+    private var simGear: Int = 0
+    private var simAutoShift: Bool = true
+    private var lastUdpGear: UInt8?
+    private var lastUdpHandbrake: Bool?
+    private var simRetarder: Int = 0
+    private var simEngineBrake: Bool = false
+    private var simDiffLock: Bool = false
+    private var simTruckAxle: Bool = false
+    private var simTrailerAxle: Bool = false
     private var simLightsOn: Bool = false
+    private var simHighBeamOn: Bool = false
+    private var simBeaconOn: Bool = false
     private var simHazardOn: Bool = false
+    private var simLeftBlinker: Bool = false
+    private var simRightBlinker: Bool = false
     private var simWipersOn: Bool = false
 
     public init(port: UInt16 = 53537) {
@@ -141,19 +168,180 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
 
         let res = delegate?.telemetryServerDidReceiveButton(buttonId: buttonId, action: action, sessionId: sessionId, seq: seq)
             ?? (status: "blocked", reason: "No handler")
-        if useSimulatorTelemetry && res.status == "ok" {
-            switch buttonId {
-            case "cruise_toggle": simCruiseOn.toggle()
-            case "cruise_speed_up": simCruiseKmh = min(140.0, simCruiseKmh + 5.0)
-            case "cruise_speed_down": simCruiseKmh = max(30.0, simCruiseKmh - 5.0)
-            case "cruise_resume": simCruiseOn = true
-            case "light_mode": simLightsOn.toggle()
-            case "hazard": simHazardOn.toggle()
-            case "wipers": simWipersOn.toggle()
-            default: break
+        var finalStatus = res.status
+        var finalReason = res.reason
+        if useSimulatorTelemetry && (res.status == "ok" || res.status == "blocked") {
+            let handled = applySimulatorButton(buttonId: buttonId)
+            if handled {
+                finalStatus = "ok"
+                finalReason = "Simulator updated"
             }
         }
-        sendAck(conn: conn, sessionId: sessionId, seq: seq, buttonId: buttonId, status: res.status, reason: res.reason)
+        sendAck(conn: conn, sessionId: sessionId, seq: seq, buttonId: buttonId, status: finalStatus, reason: finalReason)
+    }
+
+    /// Feeds live pedal/gear/handbrake inputs from UDP/WS ControllerPacket (:53535/:53536) into Simulator mode.
+    public func updateSimulatorInputs(throttle: Double, brake: Double, handbrake: Bool, gear: UInt8) {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.simThrottle = max(0.0, min(1.0, throttle))
+            self.simBrake = max(0.0, min(1.0, brake))
+
+            if self.lastUdpGear != gear {
+                self.lastUdpGear = gear
+                switch gear {
+                case 0: self.setSimGearMode(.park)
+                case 1: self.setSimGearMode(.reverse)
+                case 2: self.setSimGearMode(.neutral)
+                case 3: self.setSimGearMode(.drive)
+                default: break
+                }
+            }
+
+            if self.lastUdpHandbrake != handbrake {
+                self.lastUdpHandbrake = handbrake
+                if self.simGearMode != .park {
+                    self.simParkingBrake = handbrake
+                    if handbrake {
+                        self.simCruiseOn = false
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resets transient pedal inputs when the controller session disconnects or simulator mode stops.
+    public func resetSimulatorInputs() {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.simThrottle = 0.0
+            self.simBrake = 0.0
+            self.lastUdpGear = nil
+            self.lastUdpHandbrake = nil
+        }
+    }
+
+    private func setSimGearMode(_ mode: SimGearMode) {
+        simGearMode = mode
+        switch mode {
+        case .park:
+            simGear = 0
+            simParkingBrake = true
+            simCruiseOn = false
+            simSpeedKmh = 0.0
+        case .reverse:
+            simGear = -1
+            simParkingBrake = false
+        case .neutral:
+            simGear = 0
+            simParkingBrake = false
+            simCruiseOn = false
+            simSpeedKmh = 0.0
+        case .drive:
+            simGear = max(1, simGear)
+            simAutoShift = true
+            simParkingBrake = false
+        }
+    }
+
+    private func applySimulatorButton(buttonId: String) -> Bool {
+        switch buttonId {
+        case "ignition_toggle", "engine_crank":
+            simEngineOn.toggle()
+        case "parking_brake":
+            if simGearMode == .park {
+                simParkingBrake = true
+            } else {
+                simParkingBrake.toggle()
+                if simParkingBrake { simCruiseOn = false }
+            }
+        case "engine_brake_toggle":
+            simEngineBrake.toggle()
+        case "engine_brake_up":
+            simEngineBrake = true
+        case "engine_brake_down":
+            simEngineBrake = false
+        case "retarder_up":
+            simRetarder = min(5, simRetarder + 1)
+        case "retarder_down":
+            simRetarder = max(0, simRetarder - 1)
+        case "diff_lock":
+            simDiffLock.toggle()
+        case "truck_axle_lift":
+            simTruckAxle.toggle()
+        case "trailer_axle_lift":
+            simTrailerAxle.toggle()
+        case "gear_park":
+            setSimGearMode(.park)
+        case "gear_reverse":
+            setSimGearMode(.reverse)
+        case "gear_neutral":
+            setSimGearMode(.neutral)
+        case "gear_drive":
+            setSimGearMode(.drive)
+        case "gear_shift_up":
+            switch simGearMode {
+            case .park:
+                setSimGearMode(.reverse)
+            case .reverse:
+                setSimGearMode(.neutral)
+            case .neutral:
+                setSimGearMode(.drive)
+            case .drive:
+                simAutoShift = false
+                simGear = min(12, max(1, simGear + 1))
+            }
+        case "gear_shift_down":
+            switch simGearMode {
+            case .drive:
+                if simGear > 1 {
+                    simAutoShift = false
+                    simGear -= 1
+                } else {
+                    setSimGearMode(.neutral)
+                }
+            case .neutral:
+                setSimGearMode(.reverse)
+            case .reverse:
+                setSimGearMode(.park)
+            case .park:
+                setSimGearMode(.park)
+            }
+        case "cruise_toggle":
+            if simGearMode == .drive || simGearMode == .reverse {
+                simCruiseOn.toggle()
+                if simCruiseOn && simCruiseKmh < 30.0 { simCruiseKmh = 80.0 }
+            } else {
+                simCruiseOn = false
+            }
+        case "cruise_speed_up":
+            simCruiseKmh = min(140.0, simCruiseKmh + 5.0)
+        case "cruise_speed_down":
+            simCruiseKmh = max(30.0, simCruiseKmh - 5.0)
+        case "cruise_resume":
+            if simGearMode == .drive || simGearMode == .reverse {
+                simCruiseOn = true
+            }
+        case "light_mode":
+            simLightsOn.toggle()
+        case "high_beam":
+            simHighBeamOn.toggle()
+        case "hazard":
+            simHazardOn.toggle()
+        case "beacon":
+            simBeaconOn.toggle()
+        case "wipers":
+            simWipersOn.toggle()
+        case "blinker_left":
+            simLeftBlinker.toggle()
+            if simLeftBlinker { simRightBlinker = false }
+        case "blinker_right":
+            simRightBlinker.toggle()
+            if simRightBlinker { simLeftBlinker = false }
+        default:
+            return false
+        }
+        return true
     }
 
     private func sendAck(conn: NWConnection, sessionId: String, seq: UInt64, buttonId: String, status: String, reason: String) {
@@ -176,8 +364,100 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
         guard !clients.isEmpty else { return }
         simTick += 1
         let active = useSimulatorTelemetry
-        let speedMps: Double = active ? (18.0 + 4.0 * sin(Double(simTick) * 0.08)) : 0.0
-        let rpm: Double = active ? (1250.0 + 280.0 * sin(Double(simTick) * 0.10)) : 0.0
+
+        var reportedGear: Int
+        var reportedGearLabel: String
+        switch simGearMode {
+        case .park:
+            reportedGear = 0
+            reportedGearLabel = "P"
+        case .reverse:
+            reportedGear = -1
+            reportedGearLabel = "R"
+        case .neutral:
+            reportedGear = 0
+            reportedGearLabel = "N"
+        case .drive:
+            let driveGear = max(1, min(12, simGear))
+            reportedGear = driveGear
+            reportedGearLabel = "A\(driveGear)"
+        }
+
+        if !active || !simEngineOn {
+            simSpeedKmh = 0.0
+            simRpm += (0.0 - simRpm) * 0.25
+            if simRpm < 1.0 { simRpm = 0.0 }
+        } else {
+            let targetRpm: Double
+            switch simGearMode {
+            case .park:
+                simParkingBrake = true
+                simSpeedKmh = 0.0
+                targetRpm = 650.0
+            case .neutral:
+                simSpeedKmh = 0.0
+                targetRpm = 650.0 + simThrottle * (2400.0 - 650.0)
+            case .reverse:
+                if simParkingBrake {
+                    simSpeedKmh = max(0.0, simSpeedKmh - 3.5)
+                    targetRpm = 650.0
+                } else {
+                    if simBrake > 0.05 {
+                        simSpeedKmh = max(0.0, simSpeedKmh - simBrake * 4.5)
+                        if simBrake > 0.15 { simCruiseOn = false }
+                    } else if simThrottle > 0.02 {
+                        let targetKmh = simThrottle * 35.0
+                        if targetKmh > simSpeedKmh {
+                            simSpeedKmh += (targetKmh - simSpeedKmh) * (0.08 + simThrottle * 0.10)
+                        } else {
+                            simSpeedKmh = max(targetKmh, simSpeedKmh - 0.25)
+                        }
+                    } else if simCruiseOn {
+                        let targetKmh = min(35.0, simCruiseKmh)
+                        simSpeedKmh += (targetKmh - simSpeedKmh) * 0.10
+                    } else {
+                        simSpeedKmh = max(0.0, simSpeedKmh - 0.35)
+                    }
+                    targetRpm = min(2400.0, max(650.0, 650.0 + simSpeedKmh * 35.0 + simThrottle * 650.0))
+                }
+            case .drive:
+                if simParkingBrake {
+                    simSpeedKmh = max(0.0, simSpeedKmh - 3.5)
+                    targetRpm = 650.0
+                } else {
+                    if simBrake > 0.05 {
+                        simSpeedKmh = max(0.0, simSpeedKmh - simBrake * 5.0)
+                        if simBrake > 0.15 { simCruiseOn = false }
+                    } else if simThrottle > 0.02 {
+                        let targetKmh = simThrottle * 135.0
+                        if targetKmh > simSpeedKmh {
+                            simSpeedKmh += (targetKmh - simSpeedKmh) * (0.04 + simThrottle * 0.08)
+                        } else {
+                            simSpeedKmh = max(targetKmh, simSpeedKmh - 0.25)
+                        }
+                    } else if simCruiseOn {
+                        simSpeedKmh += (simCruiseKmh - simSpeedKmh) * 0.10
+                    } else {
+                        simSpeedKmh = max(0.0, simSpeedKmh - 0.30)
+                    }
+                    if simAutoShift {
+                        simGear = max(1, min(12, Int(simSpeedKmh / 10.0) + 1))
+                    } else {
+                        simGear = max(1, min(12, simGear))
+                    }
+                    reportedGear = simGear
+                    reportedGearLabel = "A\(simGear)"
+                    targetRpm = min(2400.0, max(650.0, 650.0 + (simSpeedKmh / Double(max(1, simGear))) * 120.0 + simThrottle * 550.0))
+                }
+            }
+            if simSpeedKmh < 0.05 && simThrottle <= 0.02 && !simCruiseOn {
+                simSpeedKmh = 0.0
+            }
+            simRpm += (targetRpm - simRpm) * 0.18
+        }
+
+        let speedMps: Double = active ? (simSpeedKmh / 3.6) : 0.0
+        let rpm: Double = active ? simRpm : 0.0
         let dataDict: [String: Any] = [
             "sdkActive": active,
             "paused": false,
@@ -185,19 +465,28 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             "speedMps": speedMps,
             "rpm": rpm,
             "rpmMax": 2500.0,
-            "gear": active ? 10 : 0,
-            "gearLabel": active ? "A10" : "N",
+            "gear": active ? reportedGear : 0,
+            "gearLabel": active ? reportedGearLabel : "N",
             "fuelLiters": active ? 420.0 : 0.0,
             "fuelCapacity": 600.0,
             "airPressurePsi": active ? 116.0 : 0.0,
             "waterTempC": active ? 84.0 : 20.0,
             "batteryVoltage": active ? 27.6 : 0.0,
+            "parkingBrake": active && simParkingBrake,
+            "motorBrake": active && simEngineBrake,
+            "retarderLevel": active ? simRetarder : 0,
+            "differentialLock": active && simDiffLock,
+            "liftAxle": active && simTruckAxle,
+            "trailerLiftAxle": active && simTrailerAxle,
             "lightsBeamLow": active && simLightsOn,
+            "lightsBeamHigh": active && simHighBeamOn,
+            "lightsBeacon": active && simBeaconOn,
             "lightsHazard": active && simHazardOn,
+            "blinkerLeftOn": active && simLeftBlinker,
+            "blinkerRightOn": active && simRightBlinker,
             "wipersOn": active && simWipersOn,
             "cruiseControlOn": active && simCruiseOn,
-            "cruiseControlKmh": (active && simCruiseOn) ? simCruiseKmh : 0.0,
-            "retarderLevel": 0
+            "cruiseControlKmh": (active && simCruiseOn) ? simCruiseKmh : 0.0
         ]
         let frame: [String: Any] = [
             "v": 1,

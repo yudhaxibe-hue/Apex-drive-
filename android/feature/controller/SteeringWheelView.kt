@@ -58,11 +58,7 @@ fun SteeringWheelView(
     modifier: Modifier = Modifier
 ) {
     val lockedTarget = steeringAngleDegrees.coerceIn(-maxVisualLockDegrees, maxVisualLockDegrees)
-    val animatedRotation = animateFloatAsState(
-        targetValue = lockedTarget,
-        animationSpec = tween(durationMillis = if (touchWheelEnabled) 0 else 24),
-        label = "wheel_rotation"
-    )
+    // Direct rotationZ driven by SteeringEngine's filtered output avoids 60Hz coroutine tween restarts
 
     var rimAngleDeg by remember(touchWheelEnabled) { mutableFloatStateOf(0f) }
     var isDraggingRim by remember { mutableStateOf(false) }
@@ -126,9 +122,14 @@ fun SteeringWheelView(
                     }
                 } else Modifier
             )
-            .rotate(if (touchWheelEnabled) rimAngleDeg else animatedRotation.value)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = if (touchWheelEnabled) rimAngleDeg else lockedTarget
+                }
+        ) {
             drawReferenceSteeringWheel(
                 canvasSize = size.minDimension,
                 highlightRim = touchWheelEnabled && isDraggingRim
@@ -203,7 +204,7 @@ fun SteeringWheelView(
 
         // Mode + live angle readout badge + subtle rim deflection arc
         Canvas(modifier = Modifier.size(wheelSize)) {
-            val sweep = animatedRotation.value
+            val sweep = if (touchWheelEnabled) rimAngleDeg else lockedTarget
             if (kotlin.math.abs(sweep) > 0.5f) {
                 val inset = size.minDimension * 0.045f
                 drawArc(

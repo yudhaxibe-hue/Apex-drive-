@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 
 namespace ApexDrive.Windows.Input;
 
@@ -8,14 +9,15 @@ public sealed record ForegroundProcessInfo(
     string ProcessName,
     int ProcessId,
     bool IsTargetElevated,
-    bool IsCompanionElevated
+    bool IsCompanionElevated,
+    string WindowTitle = ""
 )
 {
     public bool HasUipiBlockedElevationMismatch => IsTargetElevated && !IsCompanionElevated;
 }
 
 /// <summary>
-/// Watches the active Windows foreground window so keys are ONLY injected when ETS2 (or a configured target) is focused.
+/// Watches the active Windows foreground window so keys are ONLY injected when ETS2, GTA V, or another configured target is focused.
 /// Also flags Windows UIPI elevation mismatches (target running as Admin while companion is standard user).
 /// </summary>
 public static class ForegroundWindowWatcher
@@ -29,22 +31,40 @@ public static class ForegroundWindowWatcher
             return new ForegroundProcessInfo("", 0, false, companionElevated);
         }
 
+        string windowTitle = GetWindowTitle(hwnd);
+
         _ = GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == 0)
         {
-            return new ForegroundProcessInfo("", 0, false, companionElevated);
+            return new ForegroundProcessInfo("", 0, false, companionElevated, windowTitle);
         }
 
         try
         {
             using var proc = Process.GetProcessById((int)pid);
             bool targetElevated = IsProcessElevated(proc);
-            return new ForegroundProcessInfo(proc.ProcessName, proc.Id, targetElevated, companionElevated);
+            return new ForegroundProcessInfo(proc.ProcessName, proc.Id, targetElevated, companionElevated, windowTitle);
         }
         catch
         {
             // AccessDenied on Process handle typically means the target window is running elevated (Admin)
-            return new ForegroundProcessInfo("unknown_elevated", (int)pid, true, companionElevated);
+            return new ForegroundProcessInfo("unknown_elevated", (int)pid, true, companionElevated, windowTitle);
+        }
+    }
+
+    private static string GetWindowTitle(IntPtr hwnd)
+    {
+        try
+        {
+            int length = GetWindowTextLength(hwnd);
+            if (length <= 0) return "";
+            var sb = new StringBuilder(length + 1);
+            int copied = GetWindowText(hwnd, sb, sb.Capacity);
+            return copied > 0 ? sb.ToString() : "";
+        }
+        catch
+        {
+            return "";
         }
     }
 
@@ -93,6 +113,12 @@ public static class ForegroundWindowWatcher
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);

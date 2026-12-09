@@ -68,7 +68,12 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     @Published public private(set) var localIpAddresses: [String] = []
     @Published public private(set) var heldKeySummary: String = "Idle"
     @Published public var useSimulatorTelemetry: Bool = false {
-        didSet { telemetryServer.useSimulatorTelemetry = useSimulatorTelemetry }
+        didSet {
+            telemetryServer.useSimulatorTelemetry = useSimulatorTelemetry
+            if !useSimulatorTelemetry {
+                telemetryServer.resetSimulatorInputs()
+            }
+        }
     }
     @Published public var manualProfileOverrideId: String? {
         didSet {
@@ -191,6 +196,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
     public func stopReceiver() {
         receiver.stop()
         wsReceiver.stop()
+        telemetryServer.resetSimulatorInputs()
         telemetryServer.stop()
         discoveryResponder.stop()
         sessionManager.stop()
@@ -219,6 +225,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
 
     public func resetSession() {
         sessionManager.resetSession()
+        telemetryServer.resetSimulatorInputs()
         isPhoneConnected = false
         liveSnapshot = LiveControllerSnapshot()
         diagnostics.record(category: "Session", message: "Active session reset — ready for fresh phone handshake")
@@ -464,6 +471,15 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
             let newRoutingStatus = self.router.routePacket(packet, foregroundApp: self.foregroundApp)
             let newHeldSummary = self.keyboardAdapter.lastActionSummary
 
+            if self.useSimulatorTelemetry {
+                self.telemetryServer.updateSimulatorInputs(
+                    throttle: Double(packet.accelerator),
+                    brake: Double(packet.brake),
+                    handbrake: packet.isHandbrakeEngaged,
+                    gear: packet.gear
+                )
+            }
+
             // 2. Immediately publish discrete state transitions ONLY when changed (eliminates ~500 redundant SwiftUI invalidations/s)
             if !self.isPhoneConnected {
                 self.isPhoneConnected = true
@@ -525,6 +541,7 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         Task { @MainActor [weak self] in
             guard let self = self else { return }
             self.router.releaseAll(reason: reason)
+            self.telemetryServer.resetSimulatorInputs()
             self.isPhoneConnected = false
             self.liveSnapshot = LiveControllerSnapshot()
             self.heldKeySummary = self.keyboardAdapter.lastActionSummary

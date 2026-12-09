@@ -100,8 +100,14 @@ fun ModularDashboardView(
                         .padding(end = 18.dp)
                 ) {
                     ApexDashTemplates.all.forEach { tpl ->
+                        val chipLabel = when (tpl.id) {
+                            "modern-digital-cockpit" -> "Digital Cockpit"
+                            "classic-dual-dial" -> "Dual Analog"
+                            "full-cab-button-box" -> "24 Quick Keys"
+                            else -> tpl.name
+                        }
                         ToolbarChip(
-                            text = tpl.name,
+                            text = chipLabel,
                             active = profile.id == tpl.id,
                             onClick = {
                                 layoutStore.loadTemplate(tpl)
@@ -109,7 +115,7 @@ fun ModularDashboardView(
                             }
                         )
                     }
-                    ToolbarChip("Cloud Presets", showCatalogDialog) {
+                    ToolbarChip("Cloud", showCatalogDialog) {
                         showCatalogDialog = true
                         catalogLoading = true
                         catalogError = false
@@ -144,12 +150,12 @@ fun ModularDashboardView(
                         )
                 )
             }
-            ToolbarChip(if (editMode) "Done Edit" else "Edit Layout", editMode) {
+            ToolbarChip(if (editMode) "Done" else "Edit", editMode) {
                 editMode = !editMode
                 selectedWidgetId = null
                 showAddWidgetPicker = false
             }
-            ToolbarChip(".apexdash / Share", showShareDialog) { showShareDialog = true }
+            ToolbarChip("Share", showShareDialog) { showShareDialog = true }
         }
 
         // Responsive proportional canvas: automatically fits 820x369dp / 760x350dp with ZERO edge clipping

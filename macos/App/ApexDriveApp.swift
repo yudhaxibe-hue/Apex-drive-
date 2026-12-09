@@ -238,6 +238,8 @@ struct HomeDashboardView: View {
                 .cornerRadius(10)
             }
 
+            ActiveGameProfileCard(coordinator: coordinator)
+
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 InfoCard(title: "Phone Status", value: coordinator.isPhoneConnected ? "Connected (\(coordinator.phoneIpAddress))" : "Waiting on UDP :\(coordinator.port)", subtitle: String(format: "%.1f Hz • %llu packets", coordinator.metrics.currentPacketRateHz, coordinator.metrics.totalPacketsReceived))
 
@@ -248,9 +250,11 @@ struct HomeDashboardView: View {
                 InfoCard(
                     title: "Active Profile & Input Mode",
                     value: coordinator.activeProfile?.displayName ?? "Unconfigured (Safe Idle)",
-                    subtitle: coordinator.activeProfile != nil
-                        ? "Keyboard & Mouse (Digital Fallback — Analog Unavailable)"
-                        : "Select or override a profile under Game Detection"
+                    subtitle: coordinator.activeProfile.map { profile in
+                        profile.keyboardMapping.enablePWM
+                            ? "Keyboard & Mouse (\(Int(profile.keyboardMapping.pwmCyclePeriodMs))ms PWM Smooth Steering & Pedals)"
+                            : "Keyboard & Mouse (Digital Fallback)"
+                    } ?? "Select Auto-Detect, ETS2, or GTA V above"
                 )
             }
 
@@ -380,6 +384,8 @@ struct GameDetectionView: View {
                 )
             }
 
+            ActiveGameProfileCard(coordinator: coordinator)
+
             VStack(alignment: .leading, spacing: 10) {
                 Text("Profile Resolution")
                     .font(.headline)
@@ -410,6 +416,8 @@ struct GameDetectionView: View {
             .cornerRadius(12)
 
             // Spec §7.4 Local Browser & TextEdit Verification Helpers
+            ActiveGameProfileCard(coordinator: coordinator)
+
             VStack(alignment: .leading, spacing: 10) {
                 Text("Local Verification & Browser Focus Test Targets (Spec §7.4)")
                     .font(.headline)
@@ -1003,6 +1011,8 @@ struct SettingsPermissionsView: View {
             Text("Permissions, Safety & Adapter Limits")
                 .font(.largeTitle.bold())
 
+            ActiveGameProfileCard(coordinator: coordinator)
+
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1037,6 +1047,8 @@ struct SettingsPermissionsView: View {
             .cornerRadius(12)
 
             // Milestone 5 Live Virtual Gamepad Probe & OS Controller Scanner
+            ActiveGameProfileCard(coordinator: coordinator)
+
             VStack(alignment: .leading, spacing: 10) {
                 let report = coordinator.virtualGamepadReport
                 HStack {
@@ -1099,6 +1111,114 @@ struct SettingsPermissionsView: View {
 }
 
 // MARK: - Reusable UI Components
+struct ActiveGameProfileCard: View {
+    @ObservedObject var coordinator: CompanionCoordinator
+
+    private var activeId: String? { coordinator.activeProfile?.profileId }
+    private var overrideId: String? { coordinator.manualProfileOverrideId }
+
+    private var statusTitle: String {
+        if let overrideId {
+            if overrideId == ProfileStore.ets2ProfileId {
+                return "ETS2 Active (Manual)"
+            } else if overrideId == ProfileStore.gta5ProfileId || overrideId == "apex-profile-gta5-browser" {
+                return "GTA V Active (Manual)"
+            }
+            return "Manual: \(coordinator.activeProfile?.displayName ?? overrideId)"
+        }
+        if activeId == ProfileStore.ets2ProfileId {
+            return "ETS2 Recognized (Auto-Detect)"
+        } else if activeId == ProfileStore.gta5ProfileId {
+            return "GTA V Recognized (Auto-Detect)"
+        } else if let name = coordinator.activeProfile?.displayName {
+            return "\(name) (Auto-Detect)"
+        }
+        return "Auto-Detect (Waiting for ETS2 or GTA V)"
+    }
+
+    private var statusColor: Color {
+        if activeId == ProfileStore.gta5ProfileId || overrideId == ProfileStore.gta5ProfileId {
+            return .cyan
+        }
+        if activeId == ProfileStore.ets2ProfileId || overrideId == ProfileStore.ets2ProfileId {
+            return .green
+        }
+        return coordinator.activeProfile != nil ? .green : .orange
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Active Game Profile")
+                        .font(.headline)
+                    Text("1-click switch between Auto-Detect, ETS2, and GTA V (35ms PWM WASD + Space/H/V/E)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                StatusPill(title: statusTitle, color: statusColor)
+            }
+
+            HStack(spacing: 10) {
+                profileButton(
+                    title: "Auto-Detect",
+                    icon: "sparkles",
+                    isSelected: overrideId == nil,
+                    accent: .orange
+                ) {
+                    coordinator.manualProfileOverrideId = nil
+                }
+
+                profileButton(
+                    title: "ETS2",
+                    icon: "truck.box.fill",
+                    isSelected: overrideId == ProfileStore.ets2ProfileId,
+                    accent: .green
+                ) {
+                    coordinator.manualProfileOverrideId = ProfileStore.ets2ProfileId
+                }
+
+                profileButton(
+                    title: "GTA V",
+                    icon: "car.fill",
+                    isSelected: overrideId == ProfileStore.gta5ProfileId,
+                    accent: .cyan
+                ) {
+                    coordinator.manualProfileOverrideId = ProfileStore.gta5ProfileId
+                }
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.04))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(statusColor.opacity(0.35), lineWidth: 1))
+        .cornerRadius(12)
+    }
+
+    private func profileButton(
+        title: String,
+        icon: String,
+        isSelected: Bool,
+        accent: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title)
+                    .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(isSelected ? accent.opacity(0.24) : Color.white.opacity(0.06))
+            .foregroundColor(isSelected ? .white : .secondary)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? accent : Color.clear, lineWidth: 1.5))
+            .cornerRadius(8)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct StatusPill: View {
     let title: String
     let color: Color

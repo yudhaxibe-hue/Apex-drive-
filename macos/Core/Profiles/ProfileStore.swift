@@ -48,6 +48,15 @@ public final class ProfileStore: @unchecked Sendable {
                     }
                 }
                 self.profiles = decoded
+                if loadDefaultsIfMissing {
+                    let requiredIds = [Self.ets2ProfileId, Self.gta5ProfileId]
+                    let defaults = ProfileStore.builtInDefaultProfiles()
+                    for reqId in requiredIds where !self.profiles.contains(where: { $0.profileId == reqId }) {
+                        if let def = defaults.first(where: { $0.profileId == reqId }) {
+                            self.profiles.append(def)
+                        }
+                    }
+                }
                 return
             } catch {
                 // Spec §11: Fail closed on corrupt profile file rather than silently sending wrong keys
@@ -69,6 +78,9 @@ public final class ProfileStore: @unchecked Sendable {
             .appendingPathComponent("ApexDrive", isDirectory: true)
             .appendingPathComponent("profiles.json")
     }
+
+    public static let ets2ProfileId = "apex-profile-ets2"
+    public static let gta5ProfileId = "apex-profile-gta5"
 
     public static let knownBrowserBundleIdentifiers: [String: String] = [
         "com.apple.Safari": "Safari",
@@ -181,6 +193,47 @@ public final class ProfileStore: @unchecked Sendable {
                 )
             ),
             GameProfile(
+                profileId: ets2ProfileId,
+                displayName: "Euro Truck Simulator 2 (ETS2)",
+                match: ProfileMatchCriteria(bundleIdentifier: "com.scssoft.ets2"),
+                inputMode: .keyboardMouse,
+                keyboardMapping: KeyboardMappingConfig(),
+                evidence: ProfileEvidence(
+                    status: .gameVerified,
+                    notes: "Euro Truck Simulator 2 profile (WASD + Space + Turn [/] + L lights + C camera + H horn + Q/E gears, 40ms PWM smooth steering & pedals).",
+                    source: "Steam / Native macOS",
+                    steeringBehaviorNote: "40ms PWM duty-cycled A/D steering",
+                    pedalBehaviorNote: "40ms PWM proportional W/S throttle & braking"
+                )
+            ),
+            GameProfile(
+                profileId: gta5ProfileId,
+                displayName: "Grand Theft Auto V (GTA V)",
+                match: ProfileMatchCriteria(bundleIdentifier: "com.rockstargames.gtav"),
+                inputMode: .keyboardMouse,
+                keyboardMapping: KeyboardMappingConfig(
+                    steerLeftKey: "A",
+                    steerRightKey: "D",
+                    acceleratorKey: "W",
+                    brakeKey: "S",
+                    handbrakeKey: "Space",
+                    headlightsKey: "H",
+                    cameraKey: "V",
+                    hornKey: "E",
+                    steerThreshold: 0.08,
+                    pedalThreshold: 0.08,
+                    enablePWM: true,
+                    pwmCyclePeriodMs: 35.0
+                ),
+                evidence: ProfileEvidence(
+                    status: .gameVerified,
+                    notes: "GTA V driving profile (WASD + Space handbrake + H headlights + V camera + E horn, 35ms PWM smooth steering & throttle) for DRIVE mode across Native, CrossOver, Wine, Whisky, Heroic, Steam, and Rockstar Launcher.",
+                    source: "CrossOver / Wine / Steam / Rockstar",
+                    steeringBehaviorNote: "35ms PWM duty-cycled A/D steering for smooth cornering without binary snapping",
+                    pedalBehaviorNote: "35ms PWM proportional W/S throttle & braking"
+                )
+            ),
+            GameProfile(
                 profileId: "apex-profile-gta5-browser",
                 displayName: "Grand Theft Auto V (Browser / Web Port)",
                 match: ProfileMatchCriteria(bundleIdentifier: nil, browser: "Web Browser (Chrome/Brave/Safari)", browserUrlHint: "GTA 5 Web Port"),
@@ -274,7 +327,21 @@ public final class ProfileStore: @unchecked Sendable {
         guard let bundleId = bundleId, !bundleId.isEmpty else {
             return nil
         }
-        return profiles.first { $0.match.bundleIdentifier == bundleId }
+        if let exact = profiles.first(where: { $0.match.bundleIdentifier == bundleId }) {
+            return exact
+        }
+        if Self.knownBrowserBundleIdentifiers[bundleId] != nil {
+            return nil
+        }
+        let lower = bundleId.lowercased()
+        if lower == "com.scssoft.ets2" || lower == "steam.app.227300" || lower.contains("ets2") || lower.contains("eurotrucksimulator2") {
+            return profile(withId: Self.ets2ProfileId)
+        }
+        if lower == "com.rockstargames.gtav" || lower == "com.rockstargames.gta5" || lower == "steam.app.271590" ||
+            lower.contains("gtav") || lower.contains("gta5") || lower.contains("playgtav") || lower.contains("grandtheftautov") {
+            return profile(withId: Self.gta5ProfileId)
+        }
+        return nil
     }
 
     public func profile(withId id: String) -> GameProfile? {

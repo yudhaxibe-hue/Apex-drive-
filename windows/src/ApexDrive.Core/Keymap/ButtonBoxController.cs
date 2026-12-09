@@ -36,6 +36,18 @@ public sealed class ButtonBoxController
     private bool? _lastDrivingCamera;
     private bool _lastDrivingHorn;
 
+    // GTA V discrete control edge-detection state
+    private bool? _lastGtaHandbrake;
+    private bool? _lastGtaHeadlights;
+    private bool? _lastGtaCamera;
+    private bool _lastGtaHorn;
+
+    // Standard US QWERTY AT Set 1 scan codes for GTA V driving controls
+    private const ushort GtaScanSpace = 0x39; // Handbrake
+    private const ushort GtaScanH = 0x23;     // Headlights
+    private const ushort GtaScanV = 0x2F;     // Camera toggle
+    private const ushort GtaScanE = 0x12;     // Horn (momentary hold)
+
     public ButtonBoxController(Ets2Keymap keymap, IScanCodeInjector injector)
     {
         _keymap = keymap;
@@ -256,12 +268,63 @@ public sealed class ButtonBoxController
         }
     }
 
+    /// <summary>
+    /// Applies discrete driving-cockpit actions from the 56-byte APEX packet for GTA V:
+    /// Space handbrake, H headlights, V camera toggle, and E horn (momentary hold).
+    /// Analog steering/accel/brake (WASD PWM or ViGEm gamepad) are handled separately by IAnalogDrivingAdapter.
+    /// </summary>
+    public void ApplyGtaVDrivingDiscreteControls(ControllerPacket packet)
+    {
+        const int holdMs = 65;
+
+        // 1. Handbrake (Space)
+        if (_lastGtaHandbrake != packet.IsHandbrakeEngaged)
+        {
+            if (_lastGtaHandbrake is not null)
+            {
+                _injector.Tap(GtaScanSpace, false, holdMs, "Space");
+            }
+            _lastGtaHandbrake = packet.IsHandbrakeEngaged;
+        }
+
+        // 2. Headlights (H)
+        if (_lastGtaHeadlights != packet.HeadlightsOn)
+        {
+            if (_lastGtaHeadlights is not null)
+            {
+                _injector.Tap(GtaScanH, false, holdMs, "H");
+            }
+            _lastGtaHeadlights = packet.HeadlightsOn;
+        }
+
+        // 3. Camera toggle (V)
+        if (_lastGtaCamera != packet.CameraViewToggle)
+        {
+            if (_lastGtaCamera is not null)
+            {
+                _injector.Tap(GtaScanV, false, holdMs, "V");
+            }
+            _lastGtaCamera = packet.CameraViewToggle;
+        }
+
+        // 4. Horn (E, momentary hold)
+        if (_lastGtaHorn != packet.HornActive)
+        {
+            if (packet.HornActive)
+                _injector.KeyDown(GtaScanE, false, "E");
+            else
+                _injector.KeyUp(GtaScanE, false, "E");
+            _lastGtaHorn = packet.HornActive;
+        }
+    }
+
     public void ReleaseAllHeld(string reason)
     {
         lock (_gate)
         {
             _heldMomentaryIds.Clear();
             _lastDrivingHorn = false;
+            _lastGtaHorn = false;
         }
         _injector.ReleaseAll(reason);
     }

@@ -215,8 +215,16 @@ fun DashboardCockpitScreen(
         val next = ControllerStateMachine.reduce(prev, action)
         updateSecondaryState(next)
         when (action) {
-            is ControllerAction.SelectGear ->
+            is ControllerAction.SelectGear -> {
                 hapticController.triggerMechanicalControl(MechanicalControlType.GEAR_SHIFT, changed = (next.gear != prev.gear))
+                val gearCmd = when (action.gear) {
+                    GearPosition.PARK -> "gear_park"
+                    GearPosition.REVERSE -> "gear_reverse"
+                    GearPosition.NEUTRAL -> "gear_neutral"
+                    GearPosition.DRIVE -> "gear_drive"
+                }
+                ets2Client?.sendButtonEvent(gearCmd, "tap")
+            }
             ControllerAction.ToggleEBrake ->
                 hapticController.triggerMechanicalControl(MechanicalControlType.E_BRAKE, changed = true)
             ControllerAction.PressPaddleMinus, ControllerAction.PressPaddlePlus ->
@@ -362,7 +370,7 @@ fun DashboardCockpitScreen(
                 // Bottom-left (or swapped) Touch Wheel or Wide KEYS
                 when (steeringSettings.inputMode) {
                     SteeringInputMode.TOUCH_WHEEL -> {
-                        val twoThumbWheelSize = (176.dp * s).coerceIn(146.dp, 188.dp)
+                        val twoThumbWheelSize = (182.dp * s).coerceIn(150.dp, 194.dp)
                         SteeringWheelView(
                             steeringAngleDegrees = processedSteering.visualWheelDegrees,
                             maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
@@ -375,7 +383,7 @@ fun DashboardCockpitScreen(
                             onTouchWheelNormalized = { norm -> touchWheelNormalized = norm },
                             wheelSize = twoThumbWheelSize,
                             modifier = Modifier
-                                .offset(x = steerStartX, y = h - twoThumbWheelSize - 10.dp)
+                                .offset(x = steerStartX, y = h - twoThumbWheelSize - 26.dp)
                                 .testTag("steering_wheel")
                         )
                     }
@@ -385,7 +393,7 @@ fun DashboardCockpitScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .offset(x = steerStartX, y = h - (keySize + 56.dp))
+                                .offset(x = steerStartX, y = h - (keySize + 68.dp))
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -421,11 +429,11 @@ fun DashboardCockpitScreen(
                     SteeringInputMode.GYRO -> Unit
                 }
 
-                // Center HUD + Favorite Toggles + Mode Switch + Trim
-                val centerHudW = (232.dp * s).coerceIn(190.dp, 260.dp)
+                // Larger Center HUD + Cruise Control + Favorite Toggles + Mode Switch
+                val centerHudW = (w - 372.dp * s).coerceIn(250.dp, 340.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier
                         .offset(x = cx - centerHudW / 2f, y = 8.dp)
                         .width(centerHudW)
@@ -433,7 +441,7 @@ fun DashboardCockpitScreen(
                     TelemetryHud(
                         telemetry = ets2Telemetry,
                         units = unitPreferences,
-                        compact = true,
+                        compact = false,
                         onPairClick = onOpenSettings,
                         modifier = Modifier.fillMaxWidth().testTag("drive_telemetry_hud")
                     )
@@ -443,12 +451,12 @@ fun DashboardCockpitScreen(
                         pendingButtons = pendingButtons,
                         telemetryClient = ets2Client,
                         haptics = hapticController,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth().height(24.dp).testTag("drive_cruise_strip")
+                        compact = false,
+                        modifier = Modifier.fillMaxWidth().height(34.dp).testTag("drive_cruise_strip")
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth().height(24.dp).testTag("drive_favorite_bar")
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth().height(28.dp).testTag("drive_favorite_bar")
                     ) {
                         listOf(
                             Triple("light_mode", "LIGHTS", ets2Telemetry.sdkActive && ets2Telemetry.lightsBeamLow),

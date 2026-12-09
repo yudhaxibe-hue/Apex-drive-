@@ -23,6 +23,11 @@
         </StackPanel>
       </StackPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <ComboBox x:Name="CmbProfileMode" SelectedIndex="0" Width="130" VerticalAlignment="Center" Margin="0,0,10,0" SelectionChanged="CmbProfileMode_SelectionChanged">
+          <ComboBoxItem Content="Auto-Detect" Tag="auto"/>
+          <ComboBoxItem Content="ETS2" Tag="ets2"/>
+          <ComboBoxItem Content="GTA V" Tag="gtav"/>
+        </ComboBox>
         <CheckBox x:Name="ChkSimulator" Content="Fake-ETS2 Simulator" Foreground="#F0F4F8" VerticalAlignment="Center" Margin="0,0,12,0" Checked="ChkSimulator_Changed" Unchecked="ChkSimulator_Changed"/>
         <Button x:Name="BtnVerifyControls" Content="VERIFY / FIX ETS2 KEYS" Background="#1D2A38" BorderBrush="#00E5FF" Foreground="#00E5FF" FontWeight="Bold" Padding="10,4" Margin="0,0,8,0" Click="BtnVerifyControls_Click"/>
         <Button x:Name="BtnReleaseAll" Content="RELEASE ALL KEYS" Background="#8B1E2B" BorderBrush="#FF334B" FontWeight="Bold" Margin="0,0,8,0" Click="BtnReleaseAll_Click"/>

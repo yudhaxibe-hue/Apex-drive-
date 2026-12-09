@@ -1,4 +1,5 @@
 using ApexDrive.Core.Keymap;
+using ApexDrive.Core.Profiles;
 using ApexDrive.Core.Protocol;
 using ApexDrive.Core.Session;
 using ApexDrive.Core.Telemetry;
@@ -110,5 +111,53 @@ public sealed class ButtonBoxAndTelemetryTests
         Assert.Equal(2, report.MatchedCount); // ignition_toggle + engine_crank share mix engine
         Assert.Equal(1, report.MismatchCount);
         Assert.Equal(1, report.UnboundCount);
+    }
+
+    [Fact]
+    public void ProfileStore_MatchesGtaVByProcessAndWindowTitle_AndPreservesEts2Strictness()
+    {
+        var store = new ProfileStore();
+
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("GTA5", null)?.ProfileId);
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("GTA5.exe", null)?.ProfileId);
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("PlayGTAV.exe", null)?.ProfileId);
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("GTAVLauncher.exe", null)?.ProfileId);
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("chrome", "Grand Theft Auto V - Xbox Cloud Gaming")?.ProfileId);
+        Assert.Equal("gtav-win64-driving", store.MatchForeground("msedge", "GTA V (GeForce NOW)")?.ProfileId);
+
+        // ETS2 remains strictly matched by eurotrucks2 with zero regression
+        Assert.Equal("ets2-win64-gamepad-buttonbox", store.MatchForeground("eurotrucks2", "Grand Theft Auto V")?.ProfileId);
+        Assert.Equal("ets2-win64-gamepad-buttonbox", store.MatchProcess("eurotrucks2")?.ProfileId);
+
+        // Fail-closed for unrelated processes/titles
+        Assert.Null(store.MatchForeground("explorer", "Documents"));
+        Assert.Null(store.MatchForeground("", ""));
+    }
+
+    [Fact]
+    public void ButtonBoxController_GtaVDrivingControls_MapsSpaceHVEAndSkipsEts2Gears()
+    {
+        var injector = new FakeScanInjector();
+        var controller = new ButtonBoxController(Ets2Keymap.CreateFallback(), injector);
+
+        ControllerPacket MakePacket(byte flags = 0, byte gear = 3, byte aux = 0) =>
+            new(ApexPacketCodec.Magic, 1, 1, 1, 1, 1000, 0f, 0f, 0f, 0f, flags, gear, 0, aux, 0);
+
+        // First packet initializes edge-detection state without spurious taps
+        controller.ApplyGtaVDrivingDiscreteControls(MakePacket());
+        Assert.Empty(injector.Events);
+
+        // Handbrake (Space), Headlights (H), Camera (V), Horn (E) + Gear change (should NOT emit LShift/LCtrl)
+        controller.ApplyGtaVDrivingDiscreteControls(MakePacket(flags: 0x01, gear: 1, aux: 0x01 | 0x02 | 0x10));
+        Assert.Contains("TAP:Space:65", injector.Events);
+        Assert.Contains("TAP:H:65", injector.Events);
+        Assert.Contains("TAP:V:65", injector.Events);
+        Assert.Contains("DOWN:E", injector.Events);
+        Assert.DoesNotContain(injector.Events, e => e.Contains("LShift") || e.Contains("LCtrl"));
+
+        injector.Events.Clear();
+        // Horn release -> UP:E
+        controller.ApplyGtaVDrivingDiscreteControls(MakePacket(flags: 0x01, gear: 1, aux: 0x01 | 0x02));
+        Assert.Equal(["UP:E"], injector.Events);
     }
 }
