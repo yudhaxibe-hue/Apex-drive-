@@ -87,9 +87,13 @@ class ControllerStateMachineTest {
         state = ControllerStateMachine.reduce(state, ControllerAction.ReleasePaddleMinus)
         assertFalse(state.paddleMinusActive)
 
-        // Direct gear selection
+        // Direct gear selection synchronizes PARK eBrake state
         state = ControllerStateMachine.reduce(state, ControllerAction.SelectGear(GearPosition.DRIVE))
         assertEquals(GearPosition.DRIVE, state.gear)
+        assertFalse(state.eBrakeEngaged)
+        state = ControllerStateMachine.reduce(state, ControllerAction.SelectGear(GearPosition.PARK))
+        assertEquals(GearPosition.PARK, state.gear)
+        assertTrue(state.eBrakeEngaged)
     }
 
     @Test

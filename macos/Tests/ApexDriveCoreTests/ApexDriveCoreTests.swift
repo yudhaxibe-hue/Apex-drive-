@@ -713,4 +713,119 @@ final class ApexDriveCoreTests: XCTestCase {
         adapter.releaseAllInputs(reason: "Test complete")
         XCTAssertTrue(adapter.currentlyHeldKeyCodes.isEmpty)
     }
+
+    func testKeymapStore58ActionsPersistenceAndReset() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apexdrive-keymap-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let fileURL = tempDir.appendingPathComponent("custom-keymap.json")
+
+        let store = KeymapStore(storageURL: fileURL)
+        XCTAssertEqual(store.allEntries().count, 58)
+        XCTAssertEqual(store.key(for: "horn"), "H")
+        XCTAssertEqual(store.key(for: "dashboard_map_zoom"), "NumpadDot")
+
+        XCTAssertTrue(store.setKey("K", for: "horn"))
+        XCTAssertEqual(store.key(for: "horn"), "K")
+        XCTAssertFalse(store.setKey("INVALID_KEY_999", for: "horn"))
+
+        let reloaded = KeymapStore(storageURL: fileURL)
+        XCTAssertEqual(reloaded.key(for: "horn"), "K")
+
+        reloaded.resetToDefaults()
+        XCTAssertEqual(reloaded.key(for: "horn"), "H")
+    }
+
+    func testSimpleAutoPRNDBlockingAndReverseMapsGasToBrakeKey() throws {
+        let sink = MockKeyEventSink(permissionGranted: true)
+        let adapter = KeyboardMouseAdapter(sink: sink)
+        adapter.transmissionMode = .simpleAuto
+
+        let store = ProfileStore(storageURL: nil, loadDefaultsIfMissing: true)
+        let gta5 = try XCTUnwrap(store.profile(withId: ProfileStore.gta5ProfileId))
+        XCTAssertEqual(gta5.keyboardMapping.pwmCyclePeriodMs, 25.0)
+
+        // Park (gear=0): blocks W (13) even when Gas=1.0, engages Space (49)
+        let parkPkt = try PacketCodec.decode(
+            PacketCodec.encode(sessionId: 1, sequence: 1, timestampMs: 100, steering: 0.0, rawAngle: 0.0, accelerator: 1.0, brake: 0.0, gear: 0)
+        )
+        adapter.apply(packet: parkPkt, profile: gta5)
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.contains(13), "Park must block W")
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.contains(49), "Park must engage Space handbrake")
+
+        // Neutral (gear=2): blocks W (13) and S (1)
+        let neutralPkt = try PacketCodec.decode(
+            PacketCodec.encode(sessionId: 1, sequence: 2, timestampMs: 120, steering: 0.0, rawAngle: 0.0, accelerator: 1.0, brake: 0.0, gear: 2)
+        )
+        adapter.apply(packet: neutralPkt, profile: gta5)
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.contains(13))
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.contains(1))
+
+        // Reverse (gear=1): Gas=1.0 drives BACKWARD using S (1), not W (13)
+        let revPkt = try PacketCodec.decode(
+            PacketCodec.encode(sessionId: 1, sequence: 3, timestampMs: 140, steering: 0.0, rawAngle: 0.0, accelerator: 1.0, brake: 0.0, gear: 1)
+        )
+        adapter.apply(packet: revPkt, profile: gta5)
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.contains(1), "Reverse + Gas must hold S")
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.contains(13), "Reverse + Gas must not hold W")
+
+        // Drive (gear=3): Gas=1.0 drives FORWARD using W (13)
+        let drivePkt = try PacketCodec.decode(
+            PacketCodec.encode(sessionId: 1, sequence: 4, timestampMs: 160, steering: 0.0, rawAngle: 0.0, accelerator: 1.0, brake: 0.0, gear: 3)
+        )
+        adapter.apply(packet: drivePkt, profile: gta5)
+        XCTAssertTrue(adapter.currentlyHeldKeyCodes.contains(13), "Drive + Gas must hold W")
+        XCTAssertFalse(adapter.currentlyHeldKeyCodes.contains(1))
+
+        adapter.releaseAllInputs(reason: "Test complete")
+    }
+
+    func testMouseTrackpadSinkMoveClickScroll() {
+        final class MockMouseSink: MouseEventSink {
+            var moves: [(Double, Double)] = []
+            var clicks: [(String, String)] = []
+            var scrolls: [(Double, Double)] = []
+            func moveRelative(dx: Double, dy: Double) -> Bool { moves.append((dx, dy)); return true }
+            func mouseClick(button: String, action: String) -> Bool { clicks.append((button, action)); return true }
+            func mouseScroll(dx: Double, dy: Double) -> Bool { scrolls.append((dx, dy)); return true }
+        }
+
+        let keySink = MockKeyEventSink(permissionGranted: true)
+        let mouseSink = MockMouseSink()
+        let adapter = KeyboardMouseAdapter(sink: keySink, mouseSink: mouseSink)
+
+        XCTAssertTrue(adapter.performMouseMove(dx: 12.5, dy: -4.0))
+        XCTAssertTrue(adapter.performMouseClick(button: "left", action: "tap"))
+        XCTAssertTrue(adapter.performMouseScroll(dx: 0.0, dy: -24.0))
+        XCTAssertEqual(mouseSink.moves.count, 1)
+        XCTAssertEqual(mouseSink.clicks.first?.0, "left")
+        XCTAssertEqual(mouseSink.scrolls.first?.1, -24.0)
+    }
+
+    func testGTAVAndETS2ForegroundDetectionAndProfileMatching() {
+        let store = ProfileStore(storageURL: nil, loadDefaultsIfMissing: true)
+
+        let crossoverGta = WorkspaceForegroundAppDetector.resolveDetectedApp(
+            displayName: "wine64-preloader",
+            bundleIdentifier: "com.codeweavers.CrossOver",
+            processIdentifier: 501,
+            windowTitles: ["Grand Theft Auto V"]
+        )
+        XCTAssertEqual(crossoverGta.bundleIdentifier, "com.rockstargames.gtav")
+        XCTAssertEqual(store.matchProfile(forBundleIdentifier: crossoverGta.bundleIdentifier)?.profileId, ProfileStore.gta5ProfileId)
+
+        let safariGta = WorkspaceForegroundAppDetector.resolveDetectedApp(
+            displayName: "Safari",
+            bundleIdentifier: "com.apple.Safari",
+            processIdentifier: 502,
+            windowTitles: ["Grand Theft Auto V"]
+        )
+        XCTAssertEqual(safariGta.bundleIdentifier, "com.apple.Safari")
+        XCTAssertNil(store.matchProfile(forBundleIdentifier: safariGta.bundleIdentifier))
+
+        XCTAssertFalse(WorkspaceForegroundAppDetector.matchesGTAV("GTA Vice City"))
+        XCTAssertFalse(WorkspaceForegroundAppDetector.matchesGTAV("gtavc"))
+        XCTAssertTrue(WorkspaceForegroundAppDetector.matchesETS2("Euro Truck Simulator 2"))
+    }
 }

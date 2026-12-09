@@ -424,8 +424,12 @@ fun GearDrivetrainWidget(telemetry: Ets2TelemetryState, modifier: Modifier = Mod
             maxLines = 1
         )
         Text(
-            if (telemetry.sdkActive) telemetry.rangeText else "OFFLINE",
-            color = Color(0xFF8A96A8),
+            when {
+                telemetry.sdkActive -> telemetry.rangeText
+                telemetry.wsConnected -> "LINKED"
+                else -> "OFFLINE"
+            },
+            color = if (telemetry.wsConnected && !telemetry.sdkActive) ApexPalette.GreenOk else Color(0xFF8A96A8),
             fontSize = 8.5.sp,
             lineHeight = 10.sp,
             fontWeight = FontWeight.Bold,

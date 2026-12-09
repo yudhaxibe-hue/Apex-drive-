@@ -6,6 +6,14 @@ import AppKit
 #endif
 import ApexDriveCore
 
+public enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable {
+    case system = "System"
+    case dark = "Dark"
+    case light = "Light"
+
+    public var id: String { rawValue }
+}
+
 public struct LiveControllerSnapshot: Equatable, Sendable {
     public var steering: Float = 0.0
     public var rawAngle: Float = 0.0
@@ -75,6 +83,21 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
             }
         }
     }
+    @Published public var estimateTelemetryFromController: Bool = true {
+        didSet { telemetryServer.estimateTelemetryFromController = estimateTelemetryFromController }
+    }
+    @Published public var transmissionMode: TransmissionMode = .simpleAuto {
+        didSet {
+            keyboardAdapter.transmissionMode = transmissionMode
+            telemetryServer.transmissionMode = transmissionMode.rawValue
+        }
+    }
+    @Published public var appearanceMode: AppAppearanceMode = .system {
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "apexdrive.appearanceMode") }
+    }
+    @Published public private(set) var keymapEntries: [KeymapActionEntry] = []
+    @Published public private(set) var usbAdbStatus: String = "Not linked"
+    @Published public private(set) var usbAdbConnected: Bool = false
     @Published public var manualProfileOverrideId: String? {
         didSet {
             router.manualProfileOverrideId = manualProfileOverrideId
@@ -156,6 +179,20 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         self.profiles = profileStore.profiles
         self.profileStoreError = profileStore.storeFailureReason
         self.localIpAddresses = Self.discoverLocalIPv4Addresses()
+        self.keymapEntries = keyboardAdapter.keymapStore.allEntries()
+        if let savedApp = UserDefaults.standard.string(forKey: "apexdrive.appearanceMode"),
+           let mode = AppAppearanceMode(rawValue: savedApp) {
+            self.appearanceMode = mode
+        }
+        self.telemetryServer.estimateTelemetryFromController = self.estimateTelemetryFromController
+        self.telemetryServer.transmissionMode = self.transmissionMode.rawValue
+        self.keyboardAdapter.transmissionMode = self.transmissionMode
+        self.keyboardAdapter.keymapStore.onChange = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.keymapEntries = self.keyboardAdapter.keymapStore.allEntries()
+            }
+        }
 
         foregroundDetector.onForegroundAppChanged = { [weak self] app in
             Task { @MainActor in
@@ -341,6 +378,121 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         logs = diagnostics.snapshot()
     }
 
+    @discardableResult
+    public func updateKeymapEntry(actionId: String, key: String) -> Bool {
+        let ok = keyboardAdapter.keymapStore.setKey(key, for: actionId)
+        if ok {
+            keymapEntries = keyboardAdapter.keymapStore.allEntries()
+            diagnostics.record(category: "Keymap", message: "Updated \(actionId) -> \(key)")
+            logs = diagnostics.snapshot()
+        }
+        return ok
+    }
+
+    public func resetKeymapToDefaults() {
+        keyboardAdapter.keymapStore.resetToDefaults()
+        keymapEntries = keyboardAdapter.keymapStore.allEntries()
+        diagnostics.record(category: "Keymap", message: "Reset all 58 keybindings to defaults")
+        logs = diagnostics.snapshot()
+    }
+
+    public func testKeymapAction(_ actionId: String) -> (ok: Bool, reason: String) {
+        let res = keyboardAdapter.triggerEts2Button(buttonId: actionId, action: "tap")
+        diagnostics.record(category: "Keymap Test", message: "\(actionId): \(res.reason)")
+        logs = diagnostics.snapshot()
+        return res
+    }
+
+    public func enableUsbAdbLink() {
+        usbAdbStatus = "Checking ADB..."
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let adbPath = Self.locateAdbExecutable()
+            guard let adb = adbPath else {
+                Task { @MainActor [weak self] in
+                    self?.usbAdbConnected = false
+                    self?.usbAdbStatus = "adb not found (install Android Platform Tools or Homebrew android-platform-tools)"
+                }
+                return
+            }
+
+            let devicesOut = Self.runProcess(executable: adb, arguments: ["devices"])
+            let connectedLines = devicesOut
+                .components(separatedBy: .newlines)
+                .dropFirst()
+                .filter { $0.contains("\tdevice") }
+
+            guard !connectedLines.isEmpty else {
+                Task { @MainActor [weak self] in
+                    self?.usbAdbConnected = false
+                    self?.usbAdbStatus = "No USB Android device detected (enable USB Debugging)"
+                }
+                return
+            }
+
+            let ports = ["tcp:53536", "tcp:53537", "tcp:5173"]
+            var allOk = true
+            for p in ports {
+                let res = Self.runProcessExitCode(executable: adb, arguments: ["reverse", p, p])
+                if res != 0 { allOk = false }
+            }
+            let serial = connectedLines[0].components(separatedBy: "\t").first ?? "Android"
+            Task { @MainActor [weak self] in
+                self?.usbAdbConnected = allOk
+                self?.usbAdbStatus = allOk
+                    ? "USB ADB Linked (\(serial)): 53536, 53537, 5173"
+                    : "adb reverse failed on \(serial)"
+                self?.diagnostics.record(category: "USB ADB", message: self?.usbAdbStatus ?? "")
+                self?.logs = self?.diagnostics.snapshot() ?? []
+            }
+        }
+    }
+
+    private nonisolated static func locateAdbExecutable() -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = [
+            "/opt/homebrew/bin/adb",
+            "/usr/local/bin/adb",
+            "\(home)/Library/Android/sdk/platform-tools/adb"
+        ]
+        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+            return path
+        }
+        let which = runProcess(executable: "/usr/bin/which", arguments: ["adb"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return which.isEmpty ? nil : which
+    }
+
+    private nonisolated static func runProcess(executable: String, arguments: [String]) -> String {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: executable)
+        proc.arguments = arguments
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            return String(data: data, encoding: .utf8) ?? ""
+        } catch {
+            return ""
+        }
+    }
+
+    private nonisolated static func runProcessExitCode(executable: String, arguments: [String]) -> Int32 {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: executable)
+        proc.arguments = arguments
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            return proc.terminationStatus
+        } catch {
+            return -1
+        }
+    }
+
     private func handleForegroundAppChanged(_ app: ForegroundAppInfo) {
         foregroundApp = app
         if let bid = app.bundleIdentifier, bid != Bundle.main.bundleIdentifier {
@@ -395,6 +547,8 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
             selfFocused: foregroundApp.bundleIdentifier == Bundle.main.bundleIdentifier,
             hasActiveProfile: resolved != nil
         )
+        telemetryServer.hasActiveGameProfile = (resolved != nil)
+        telemetryServer.activeGameName = (resolved?.profileId.contains("gta5") == true) ? "GTA V" : "ETS2"
 
         let summary = keyboardAdapter.lastActionSummary
         if heldKeySummary != summary {
@@ -462,6 +616,58 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
         }
     }
 
+    nonisolated public func telemetryServerDidReceiveMouseMove(dx: Double, dy: Double, sessionId: String) {
+        let gate = buttonBoxGate.snapshot()
+        guard !gate.emergencyDisabled else { return }
+        _ = keyboardAdapter.performMouseMove(dx: dx, dy: dy)
+    }
+
+    nonisolated public func telemetryServerDidReceiveMouseClick(button: String, action: String, sessionId: String) {
+        let gate = buttonBoxGate.snapshot()
+        guard !gate.emergencyDisabled else { return }
+        _ = keyboardAdapter.performMouseClick(button: button, action: action)
+    }
+
+    nonisolated public func telemetryServerDidReceiveMouseScroll(dx: Double, dy: Double, sessionId: String) {
+        let gate = buttonBoxGate.snapshot()
+        guard !gate.emergencyDisabled else { return }
+        _ = keyboardAdapter.performMouseScroll(dx: dx, dy: dy)
+    }
+
+    nonisolated public func telemetryServerDidSetTransmissionMode(_ mode: String) {
+        let parsed: TransmissionMode = (mode == "real_auto") ? .realAuto : .simpleAuto
+        Task { @MainActor [weak self] in
+            self?.transmissionMode = parsed
+        }
+    }
+
+    nonisolated public func telemetryServerGetKeymapEntries() -> [KeymapActionEntry] {
+        keyboardAdapter.keymapStore.allEntries()
+    }
+
+    nonisolated public func telemetryServerSetKeymap(actionId: String?, key: String?, map: [String: String]?) -> [KeymapActionEntry] {
+        if let map = map {
+            _ = keyboardAdapter.keymapStore.applyMap(map)
+        }
+        if let actionId = actionId, let key = key {
+            _ = keyboardAdapter.keymapStore.setKey(key, for: actionId)
+        }
+        let updated = keyboardAdapter.keymapStore.allEntries()
+        Task { @MainActor [weak self] in
+            self?.keymapEntries = updated
+        }
+        return updated
+    }
+
+    nonisolated public func telemetryServerResetKeymap() -> [KeymapActionEntry] {
+        keyboardAdapter.keymapStore.resetToDefaults()
+        let updated = keyboardAdapter.keymapStore.allEntries()
+        Task { @MainActor [weak self] in
+            self?.keymapEntries = updated
+        }
+        return updated
+    }
+
     // MARK: - SessionManagerDelegate (called on SessionManager queue)
     nonisolated public func sessionDidReceiveState(_ packet: ControllerPacket, metrics: SessionMetrics, sourceAddress: String) {
         Task { @MainActor [weak self] in
@@ -471,12 +677,15 @@ public final class CompanionCoordinator: ObservableObject, UdpReceiverDelegate, 
             let newRoutingStatus = self.router.routePacket(packet, foregroundApp: self.foregroundApp)
             let newHeldSummary = self.keyboardAdapter.lastActionSummary
 
-            if self.useSimulatorTelemetry {
+            if self.useSimulatorTelemetry || (self.estimateTelemetryFromController && self.activeProfile != nil) {
+                let turnCode: UInt8 = packet.turnIndicatorState == .left ? 1 : (packet.turnIndicatorState == .right ? 2 : 0)
                 self.telemetryServer.updateSimulatorInputs(
                     throttle: Double(packet.accelerator),
                     brake: Double(packet.brake),
                     handbrake: packet.isHandbrakeEngaged,
-                    gear: packet.gear
+                    gear: packet.gear,
+                    turnIndicator: turnCode,
+                    headlights: packet.headlightsOn
                 )
             }
 

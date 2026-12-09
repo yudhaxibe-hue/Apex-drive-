@@ -90,7 +90,6 @@ class V220ZeroOverlapAndRegressionTest {
                 "dpad_control",
                 "aux_cluster",
                 "gear_selector",
-                "mode_switch_pill",
                 "ebrake_control",
                 "trim_bar"
             ) + steerTags,
@@ -128,7 +127,7 @@ class V220ZeroOverlapAndRegressionTest {
             }
         }
         assertZeroOverlap(
-            listOf("steer_pad_left", "steer_pad_right", "horn_pill", "brake_pedal", "gas_pedal", "drive_telemetry_hud", "drive_cruise_strip", "drive_favorite_bar", "gear_selector", "mode_switch_pill"),
+            listOf("steer_pad_left", "steer_pad_right", "horn_pill", "brake_pedal", "gas_pedal", "drive_telemetry_hud", "drive_cruise_strip", "drive_favorite_bar", "gear_selector"),
             "Two-thumb KEYS 820x324"
         )
     }

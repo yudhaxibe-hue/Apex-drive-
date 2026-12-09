@@ -1,93 +1,396 @@
 <Window x:Class="ApexDrive.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ApexDrive Windows Companion (ETS2 + Analog Gamepad)"
-        Height="640" Width="960"
-        Background="#0B0E14" Foreground="#F0F4F8">
-  <Grid Margin="16">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
+        Title="ApexDrive Windows Companion v2.3.0"
+        Height="720" Width="1120" MinHeight="640" MinWidth="960"
+        Background="{DynamicResource BgWindowBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="225"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
 
-    <!-- Header -->
-    <DockPanel Grid.Row="0" Margin="0,0,0,12">
-      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-        <Image Source="pack://application:,,,/Assets/apexdrive-logo.png" Width="40" Height="40" Margin="0,0,10,0"/>
+    <!-- 225px Left Sidebar -->
+    <Border Grid.Column="0" Background="{DynamicResource BgSidebarBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0" Padding="14,16">
+      <DockPanel>
+        <!-- Brand Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Image Source="pack://application:,,,/Assets/apexdrive-logo.png" Width="32" Height="32" Margin="0,0,10,0"/>
+            <StackPanel VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse x:Name="DotConnStatus" Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" Margin="0,0,6,0"/>
+                <TextBlock Text="APEXDRIVE" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+              </StackPanel>
+              <TextBlock Text="Windows Companion v2.3.0" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+          </StackPanel>
+          <TextBlock x:Name="TxtSidebarStatus" Text="Starting..." FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+
+        <!-- Bottom Action Buttons -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <Button x:Name="BtnEmergency" Content="Disable Controller Output" Background="#8B1E2B" BorderBrush="#FF4D5A" Foreground="White" FontWeight="Bold" FontSize="11.5" Margin="0,0,0,6" Click="BtnEmergency_Click"/>
+          <Button x:Name="BtnReceiverToggle" Content="Stop Receiver" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,0,6" Click="BtnReceiverToggle_Click"/>
+          <Button x:Name="BtnReleaseAll" Content="Release All Held Keys" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Click="BtnReleaseAll_Click"/>
+        </StackPanel>
+
+        <!-- 7 Navigation Tabs -->
         <StackPanel>
-          <TextBlock Text="APEXDRIVE × ETS2 WINDOWS COMPANION" FontSize="18" FontWeight="Bold" Foreground="#00E5FF"/>
-          <TextBlock x:Name="TxtStatusLine" Text="Initializing..." FontSize="12" Foreground="#9AA7B8" Margin="0,2,0,0"/>
-          <TextBlock x:Name="TxtElevationWarn" Text="" FontSize="12" FontWeight="Bold" Foreground="#FF4D5A" Margin="0,2,0,0"/>
+          <Button x:Name="NavHome" Style="{StaticResource SidebarNavButtonStyle}" Tag="0" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M3,12 L12,3 L21,12 V20 H15 V14 H9 V20 H3 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Home" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavMonitor" Style="{StaticResource SidebarNavButtonStyle}" Tag="1" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M12,2 A10,10 0 1,1 2,12 M12,6 V12 L16,14" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Input Monitor" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavDetection" Style="{StaticResource SidebarNavButtonStyle}" Tag="2" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M4,6 H20 V18 H4 Z M8,10 H16 M8,14 H13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Game Detection" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavProfiles" Style="{StaticResource SidebarNavButtonStyle}" Tag="3" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M4,5 H20 M4,12 H20 M4,19 H20" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Profiles" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavKeymapping" Style="{StaticResource SidebarNavButtonStyle}" Tag="4" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M3,7 H21 V17 H3 Z M6,10 H8 M11,10 H13 M16,10 H18 M7,14 H17" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Keymapping" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavConnection" Style="{StaticResource SidebarNavButtonStyle}" Tag="5" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M8,12 H16 M4,8 C4,5 8,5 8,8 M16,16 C16,19 20,19 20,16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Connection &amp; USB" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavSettings" Style="{StaticResource SidebarNavButtonStyle}" Tag="6" Click="NavTab_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M12,8 A4,4 0 1,0 12,16 A4,4 0 1,0 12,8 M12,2 V5 M12,19 V22 M2,12 H5 M19,12 H22" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+              <TextBlock Text="Settings" FontSize="13" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
-      </StackPanel>
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-        <ComboBox x:Name="CmbProfileMode" SelectedIndex="0" Width="130" VerticalAlignment="Center" Margin="0,0,10,0" SelectionChanged="CmbProfileMode_SelectionChanged">
-          <ComboBoxItem Content="Auto-Detect" Tag="auto"/>
-          <ComboBoxItem Content="ETS2" Tag="ets2"/>
-          <ComboBoxItem Content="GTA V" Tag="gtav"/>
-        </ComboBox>
-        <CheckBox x:Name="ChkSimulator" Content="Fake-ETS2 Simulator" Foreground="#F0F4F8" VerticalAlignment="Center" Margin="0,0,12,0" Checked="ChkSimulator_Changed" Unchecked="ChkSimulator_Changed"/>
-        <Button x:Name="BtnVerifyControls" Content="VERIFY / FIX ETS2 KEYS" Background="#1D2A38" BorderBrush="#00E5FF" Foreground="#00E5FF" FontWeight="Bold" Padding="10,4" Margin="0,0,8,0" Click="BtnVerifyControls_Click"/>
-        <Button x:Name="BtnReleaseAll" Content="RELEASE ALL KEYS" Background="#8B1E2B" BorderBrush="#FF334B" FontWeight="Bold" Margin="0,0,8,0" Click="BtnReleaseAll_Click"/>
-        <Button x:Name="BtnEmergency" Content="EMERGENCY STOP" Background="#252B37" Click="BtnEmergency_Click"/>
-      </StackPanel>
-    </DockPanel>
-
-    <!-- Connection & QR Card -->
-    <Border Grid.Row="1" Background="#131720" BorderBrush="#262E3D" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0">
-          <TextBlock Text="PHONE CONNECTION &amp; PORTS" FontSize="11" FontWeight="Bold" Foreground="#7E8B9B"/>
-          <TextBlock x:Name="TxtLanUrls" Text="LAN: http://127.0.0.1:5173" FontFamily="Consolas" FontSize="13" Margin="0,4,0,2"/>
-          <TextBlock x:Name="TxtTelemetryInfo" Text="Telemetry: Waiting" FontSize="12" Foreground="#00E676" Margin="0,2,0,0"/>
-          <TextBlock x:Name="TxtAdapterInfo" Text="Adapter: Initializing" FontSize="12" Foreground="#C8D3E0" Margin="0,2,0,0"/>
-          <TextBlock x:Name="TxtForegroundInfo" Text="Foreground: None" FontSize="12" Foreground="#9AA7B8" Margin="0,2,0,0"/>
-        </StackPanel>
-        <Border Grid.Column="1" Background="White" Padding="6" CornerRadius="4">
-          <Image x:Name="ImgQr" Width="96" Height="96"/>
-        </Border>
-      </Grid>
+      </DockPanel>
     </Border>
 
-    <!-- Live Monitor & Injected Key Debug Log -->
-    <Grid Grid.Row="2">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1*"/>
-        <ColumnDefinition Width="1.4*"/>
-      </Grid.ColumnDefinitions>
+    <!-- Main Content Area -->
+    <Grid Grid.Column="1" Margin="20,18">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
 
-      <Border Grid.Column="0" Background="#131720" BorderBrush="#262E3D" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,8,0">
+      <!-- Global Elevation Warning Banner -->
+      <Border x:Name="BannerElevation" Grid.Row="0" Visibility="Collapsed" Background="#3A151B" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
+        <TextBlock x:Name="TxtElevationWarn" Text="" FontWeight="Bold" Foreground="#FF6B77"/>
+      </Border>
+
+      <!-- TAB 0: HOME -->
+      <ScrollViewer x:Name="PanelHome" Grid.Row="1" VerticalScrollBarVisibility="Auto">
         <StackPanel>
-          <TextBlock Text="LIVE INPUT &amp; TELEMETRY MONITOR" FontSize="11" FontWeight="Bold" Foreground="#7E8B9B" Margin="0,0,0,8"/>
-          <TextBlock x:Name="TxtRatePhone" Text="Phone: Not connected (0 Hz)" FontFamily="Consolas" Margin="0,0,0,8"/>
-          <TextBlock Text="Steering" Foreground="#9AA7B8" FontSize="11"/>
-          <ProgressBar x:Name="BarSteer" Minimum="-1" Maximum="1" Value="0" Height="14" Margin="0,2,0,8"/>
-          <TextBlock Text="Accelerator" Foreground="#9AA7B8" FontSize="11"/>
-          <ProgressBar x:Name="BarAccel" Minimum="0" Maximum="1" Value="0" Height="14" Foreground="#00E676" Margin="0,2,0,8"/>
-          <TextBlock Text="Brake" Foreground="#9AA7B8" FontSize="11"/>
-          <ProgressBar x:Name="BarBrake" Minimum="0" Maximum="1" Value="0" Height="14" Foreground="#FF334B" Margin="0,2,0,12"/>
-          <TextBlock x:Name="TxtTruckSummary" Text="ETS2 Speed: 0 km/h | Gear: N" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#00E5FF"/>
+          <TextBlock Text="Home Dashboard" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Card 1: Controller / Phone Status -->
+            <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,10,12">
+              <StackPanel>
+                <TextBlock Text="CONTROLLER &amp; PHONE STATUS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtHomePhone" Text="Not connected" FontSize="17" FontWeight="Bold" Margin="0,6,0,4"/>
+                <TextBlock x:Name="TxtHomeRate" Text="0.0 Hz • Dashboard clients: 0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtHomeSpeedGear" Text="Speed: 0 km/h | Gear: N | RPM: 0" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,10,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <!-- Card 2: Telemetry & Plugin Status -->
+            <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="6,0,0,12">
+              <StackPanel>
+                <TextBlock Text="TELEMETRY &amp; ETS2 PLUGIN" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtHomeTelemetry" Text="Waiting for telemetry..." FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                <TextBlock x:Name="TxtHomePlugin" Text="Checking scs-telemetry.dll..." FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <StackPanel Orientation="Horizontal">
+                  <Button x:Name="BtnHomeInstallPlugin" Content="Install scs-telemetry.dll" FontSize="11.5" Padding="10,5" Margin="0,0,8,0" Click="BtnInstallPlugin_Click"/>
+                  <CheckBox x:Name="ChkHomeEstimate" Content="Estimate Speed/RPM" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Checked="ChkEstimate_Changed" Unchecked="ChkEstimate_Changed"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Card 3: Active Game Profile & Transmission -->
+            <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,10,0">
+              <StackPanel>
+                <TextBlock Text="ACTIVE GAME PROFILE &amp; TRANSMISSION" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtHomeProfile" Text="None (Safe Fail-Closed)" FontSize="15" FontWeight="Bold" Margin="0,6,0,4" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TxtHomeForeground" Text="Foreground: None" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                  <TextBlock Text="Profile:" VerticalAlignment="Center" Width="88" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                  <ComboBox x:Name="CmbProfileMode" SelectedIndex="0" Width="165" SelectionChanged="CmbProfileMode_SelectionChanged">
+                    <ComboBoxItem Content="Auto-Detect (Recommended)" Tag="auto"/>
+                    <ComboBoxItem Content="ETS2 / ATS" Tag="ets2"/>
+                    <ComboBoxItem Content="GTA V" Tag="gtav"/>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Transmission:" VerticalAlignment="Center" Width="88" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                  <ComboBox x:Name="CmbTransmissionMode" SelectedIndex="0" Width="165" SelectionChanged="CmbTransmissionMode_SelectionChanged">
+                    <ComboBoxItem Content="Simple Auto / GTA V" Tag="simple_auto"/>
+                    <ComboBoxItem Content="Real Automatic" Tag="real_auto"/>
+                  </ComboBox>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Card 4: Input Adapter Status -->
+            <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="6,0,0,0">
+              <StackPanel>
+                <TextBlock Text="INPUT ADAPTER &amp; LATENCY" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtHomeAdapter" Text="Initializing..." FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                <TextBlock Text="UDP :53535 + WS :53536 immediate ACK1 • 25 ms PWM fallback • 15 Hz UI throttle" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <Button Content="Verify / Fix ETS2 controls.sii" FontSize="11.5" Padding="10,5" HorizontalAlignment="Left" Click="BtnVerifyControls_Click"/>
+              </StackPanel>
+            </Border>
+          </Grid>
         </StackPanel>
-      </Border>
+      </ScrollViewer>
 
-      <Border Grid.Column="1" Background="#131720" BorderBrush="#262E3D" BorderThickness="1" CornerRadius="8" Padding="12">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="INJECTED SCAN CODES &amp; SAFETY LOG" FontSize="11" FontWeight="Bold" Foreground="#7E8B9B" Margin="0,0,0,6"/>
-          <ListBox x:Name="LstLogs" Background="#0B0E14" Foreground="#C8D3E0" BorderThickness="0" FontFamily="Consolas" FontSize="11"/>
+      <!-- TAB 1: INPUT MONITOR -->
+      <ScrollViewer x:Name="PanelMonitor" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="Input Monitor" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="260"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Steering Wheel Gauge -->
+            <Border Grid.Column="0" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+              <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="STEERING WHEEL" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                <Grid Width="170" Height="170">
+                  <Ellipse Stroke="{DynamicResource BorderSubtleBrush}" StrokeThickness="10"/>
+                  <Grid x:Name="WheelGraphic" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform>
+                      <RotateTransform x:Name="WheelRotateTransform" Angle="0"/>
+                    </Grid.RenderTransform>
+                    <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="6" Margin="14"/>
+                    <Rectangle Fill="{DynamicResource AccentBrush}" Height="6" Margin="20,0" VerticalAlignment="Center"/>
+                    <Rectangle Fill="{DynamicResource AccentBrush}" Width="6" Height="70" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,18"/>
+                    <Rectangle Fill="{DynamicResource DangerBrush}" Width="12" Height="12" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,11,0,0"/>
+                  </Grid>
+                </Grid>
+                <TextBlock x:Name="TxtMonitorSteer" Text="0.00" FontFamily="Consolas" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <!-- Pedals, PRND, Switches, Metrics -->
+            <Border Grid.Column="1" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
+              <StackPanel>
+                <TextBlock Text="PEDALS &amp; CONTROLS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="Throttle (Gas)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ProgressBar x:Name="BarAccel" Minimum="0" Maximum="1" Value="0" Height="16" Foreground="{DynamicResource SuccessBrush}" Margin="0,3,0,10"/>
+                <TextBlock Text="Brake / Reverse" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ProgressBar x:Name="BarBrake" Minimum="0" Maximum="1" Value="0" Height="16" Foreground="{DynamicResource DangerBrush}" Margin="0,3,0,14"/>
+
+                <TextBlock Text="LIVE P/R/N/D &amp; SWITCH TILES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                <WrapPanel Margin="0,0,0,14">
+                  <Border x:Name="TileGear" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="12,6" Margin="0,0,8,6">
+                    <TextBlock x:Name="TxtTileGear" Text="GEAR: D" FontFamily="Consolas" FontWeight="Bold"/>
+                  </Border>
+                  <Border x:Name="TileBrake" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="12,6" Margin="0,0,8,6">
+                    <TextBlock x:Name="TxtTileHandbrake" Text="E-BRAKE: OFF" FontFamily="Consolas" FontWeight="SemiBold"/>
+                  </Border>
+                  <Border x:Name="TileLights" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="12,6" Margin="0,0,8,6">
+                    <TextBlock x:Name="TxtTileLights" Text="LIGHTS: OFF" FontFamily="Consolas" FontWeight="SemiBold"/>
+                  </Border>
+                  <Border x:Name="TileTurn" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="12,6" Margin="0,0,8,6">
+                    <TextBlock x:Name="TxtTileTurn" Text="TURN: OFF" FontFamily="Consolas" FontWeight="SemiBold"/>
+                  </Border>
+                  <Border x:Name="TileHorn" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="12,6" Margin="0,0,8,6">
+                    <TextBlock x:Name="TxtTileHorn" Text="HORN: OFF" FontFamily="Consolas" FontWeight="SemiBold"/>
+                  </Border>
+                </WrapPanel>
+
+                <TextBlock Text="STREAM METRICS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                <TextBlock x:Name="TxtMonitorMetrics" Text="Rate: 0.0 Hz | Total: 0 | Dropped: 0 | Inter-arrival: 0.0 ms" FontFamily="Consolas" FontSize="12.5"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 2: GAME DETECTION -->
+      <ScrollViewer x:Name="PanelDetection" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="Game Detection" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+          <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,12">
+            <StackPanel>
+              <TextBlock Text="LIVE FOREGROUND WINDOW WATCHER" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock x:Name="TxtDetectForeground" Text="Foreground: None" FontSize="15" FontWeight="Bold" Margin="0,8,0,4" TextWrapping="Wrap"/>
+              <TextBlock x:Name="TxtDetectProfile" Text="Matched Profile: None (Safe Fail-Closed)" FontSize="13" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8"/>
+              <TextBlock Text="Supported Auto-Detect Targets:" FontSize="12" FontWeight="Bold" Margin="0,8,0,4"/>
+              <TextBlock Text="• Euro Truck Simulator 2 (eurotrucks2.exe) — Analog Gamepad + 58-Key Button Box" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock Text="• American Truck Simulator (amtrucks.exe) — Analog Gamepad + Button Box" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock Text="• Grand Theft Auto V (GTA5.exe, PlayGTAV.exe, GTAVLauncher.exe, or window titles containing 'Grand Theft Auto V' / 'GTA V' across Steam, Epic, Rockstar Launcher, Browser/Cloud)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="• Notepad (notepad.exe) — Keystroke Verification Target" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 3: PROFILES -->
+      <ScrollViewer x:Name="PanelProfiles" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="Profiles" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+          <ItemsControl x:Name="LstProfiles">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                  <StackPanel>
+                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="Bold"/>
+                    <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0">
+                      <Run Text="ID: "/><Run Text="{Binding ProfileId, Mode=OneWay}"/>
+                      <Run Text=" • Process: "/><Run Text="{Binding ProcessName, Mode=OneWay}"/>
+                      <Run Text=" • Mode: "/><Run Text="{Binding InputMode, Mode=OneWay}"/>
+                      <Run Text=" • GameKind: "/><Run Text="{Binding GameKind, Mode=OneWay}"/>
+                    </TextBlock>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 4: KEYMAPPING (58-KEY EDITOR + ETS2 PLUGIN) -->
+      <Grid x:Name="PanelKeymapping" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+          <TextBlock Text="Keymapping (58 ETS2 Actions + GTA V)" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Content="Verify / Fix controls.sii" Margin="0,0,8,0" Click="BtnVerifyControls_Click"/>
+            <Button Content="Install scs-telemetry.dll" Margin="0,0,8,0" Click="BtnInstallPlugin_Click"/>
+            <Button Content="Reset Defaults" Click="BtnResetKeymap_Click"/>
+          </StackPanel>
         </DockPanel>
-      </Border>
-    </Grid>
 
-    <!-- Footer -->
-    <DockPanel Grid.Row="3" Margin="0,10,0,0">
-      <TextBlock Text="UDP :53535 (APEX) • DISCOVERY :53538 • WS :53536 • ETS2 :53537 • HTTP :5173" FontSize="11" Foreground="#7E8B9B" VerticalAlignment="Center"/>
-      <Button DockPanel.Dock="Right" Content="Reset Session" Click="BtnResetSession_Click"/>
-    </DockPanel>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+          <TextBox x:Name="TxtKeySearch" Width="220" Padding="8,5" Background="{DynamicResource BgInputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" TextChanged="KeymapFilter_Changed" Margin="0,0,10,0"/>
+          <ComboBox x:Name="CmbKeyGroup" SelectedIndex="0" Width="150" SelectionChanged="KeymapFilter_Changed" Margin="0,0,12,0">
+            <ComboBoxItem Content="All Groups" Tag="all"/>
+            <ComboBoxItem Content="engine" Tag="engine"/>
+            <ComboBoxItem Content="lights" Tag="lights"/>
+            <ComboBoxItem Content="cruise" Tag="cruise"/>
+            <ComboBoxItem Content="cabin" Tag="cabin"/>
+            <ComboBoxItem Content="hud" Tag="hud"/>
+            <ComboBoxItem Content="cameras" Tag="cameras"/>
+          </ComboBox>
+          <TextBlock x:Name="TxtKeyRebindPrompt" Text="Click 'Rebind' on any row, then press a key to customize." VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+        </StackPanel>
+
+        <DataGrid x:Name="GridKeymap" Grid.Row="2" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                  Background="{DynamicResource BgCardBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" RowBackground="{DynamicResource BgCardBrush}"
+                  AlternatingRowBackground="{DynamicResource BgInputBrush}" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Group" Binding="{Binding Group}" Width="80"/>
+            <DataGridTextColumn Header="Action" Binding="{Binding Label}" Width="150"/>
+            <DataGridTextColumn Header="ETS2 Mix" Binding="{Binding ControlsSiiMix}" Width="110"/>
+            <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="110"/>
+            <DataGridTextColumn Header="ScanCode" Binding="{Binding ScanCodeHex}" Width="85"/>
+            <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="105"/>
+            <DataGridTemplateColumn Header="Actions" Width="170">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal">
+                    <Button Content="Rebind" Padding="8,3" Margin="0,0,6,0" FontSize="11" Tag="{Binding ActionId}" Click="BtnRebindKey_Click"/>
+                    <Button Content="Test" Padding="8,3" FontSize="11" Tag="{Binding ActionId}" Click="BtnTestKey_Click"/>
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+      </Grid>
+
+      <!-- TAB 5: CONNECTION & USB -->
+      <ScrollViewer x:Name="PanelConnection" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="Connection &amp; USB ADB Link" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+          <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,12">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="LAN &amp; PORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtLanUrls" Text="http://127.0.0.1:5173" FontFamily="Consolas" FontSize="14" Margin="0,6,0,6" TextWrapping="Wrap"/>
+                <TextBlock Text="UDP :53535 (APEX) • Discovery :53538 • WS :53536 • WS :53537 • HTTP :5173" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
+                <Button Content="Enable USB ADB Link (adb reverse)" HorizontalAlignment="Left" Click="BtnEnableAdb_Click"/>
+                <TextBlock x:Name="TxtAdbStatus" Text="" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Border Grid.Column="1" Background="White" Padding="8" CornerRadius="6" Margin="16,0,0,0">
+                <Image x:Name="ImgQr" Width="136" Height="136"/>
+              </Border>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 6: SETTINGS & LOGS -->
+      <Grid x:Name="PanelSettings" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="Settings &amp; Diagnostics" FontSize="22" FontWeight="Bold" Margin="0,0,0,14"/>
+
+        <Border Grid.Row="1" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,12">
+          <WrapPanel Orientation="Horizontal">
+            <StackPanel Orientation="Horizontal" Margin="0,0,20,6">
+              <TextBlock Text="Theme:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
+              <ComboBox x:Name="CmbTheme" SelectedIndex="0" Width="120" SelectionChanged="CmbTheme_SelectionChanged">
+                <ComboBoxItem Content="Dark Mode" Tag="dark"/>
+                <ComboBoxItem Content="Light Mode" Tag="light"/>
+              </ComboBox>
+            </StackPanel>
+            <CheckBox x:Name="ChkSimulator" Content="Fake-ETS2 Simulator" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,18,6" Checked="ChkSimulator_Changed" Unchecked="ChkSimulator_Changed"/>
+            <Button Content="Reset Session" Padding="12,5" Margin="0,0,10,6" Click="BtnResetSession_Click"/>
+          </WrapPanel>
+        </Border>
+
+        <Border Grid.Row="2" Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="DIAGNOSTICS &amp; INJECTED SCAN CODE LOG" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+            <ListBox x:Name="LstLogs" Background="{DynamicResource BgWindowBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"/>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </Grid>
   </Grid>
 </Window>

@@ -29,6 +29,9 @@ public sealed class ButtonBoxController
     private readonly TimeSpan _debounceWindow = TimeSpan.FromMilliseconds(45);
 
     private byte? _lastDrivingGear;
+    private byte _currentGear = 3; // 0=P, 1=R, 2=N, 3=D
+    private bool _simpleAutoParkingBrakeEngaged;
+    private string _transmissionMode = "simple_auto";
     private bool? _lastDrivingHandbrake;
     private TurnIndicatorState? _lastDrivingTurn;
     private bool? _lastDrivingHeadlights;
@@ -48,6 +51,50 @@ public sealed class ButtonBoxController
     private const ushort GtaScanV = 0x2F;     // Camera toggle
     private const ushort GtaScanE = 0x12;     // Horn (momentary hold)
 
+    public string TransmissionMode
+    {
+        get { lock (_gate) return _transmissionMode; }
+        set
+        {
+            string normalized = string.Equals(value, "real_auto", StringComparison.OrdinalIgnoreCase)
+                ? "real_auto"
+                : "simple_auto";
+            lock (_gate) { _transmissionMode = normalized; }
+        }
+    }
+
+    public byte CurrentGear
+    {
+        get { lock (_gate) return _currentGear; }
+    }
+
+    public (float Steering, float Accelerator, float Brake) TransformAnalogForTransmission(
+        float steering,
+        float accelerator,
+        float brake)
+    {
+        string mode;
+        byte gear;
+        lock (_gate)
+        {
+            mode = _transmissionMode;
+            gear = _currentGear;
+        }
+
+        if (mode == "real_auto")
+        {
+            return (steering, accelerator, brake);
+        }
+
+        return gear switch
+        {
+            0 => (steering, 0f, 0f), // Park: block drive output
+            2 => (steering, 0f, 0f), // Neutral: block drive movement (simulator/estimated RPM still revs)
+            1 => (steering, 0f, brake > 0.15f ? 0f : accelerator), // Reverse: Gas drives backward (S / LeftTrigger), Brake stops
+            _ => (steering, accelerator, brake) // Drive
+        };
+    }
+
     public ButtonBoxController(Ets2Keymap keymap, IScanCodeInjector injector)
     {
         _keymap = keymap;
@@ -63,6 +110,26 @@ public sealed class ButtonBoxController
         {
             ReleaseAllHeld("Phone emergency Release All");
             return new ButtonExecutionResult("ok", "Released all held keys");
+        }
+
+        // Direct P/R/N/D gear commands from Android DRIVE / HYBRID GearSelector
+        byte? directGear = evt.ButtonId switch
+        {
+            "gear_park" => 0,
+            "gear_reverse" => 1,
+            "gear_neutral" => 2,
+            "gear_drive" => 3,
+            _ => null
+        };
+        if (directGear is byte targetGear)
+        {
+            if (evt.Action == ButtonAction.Release)
+            {
+                return new ButtonExecutionResult("ok", $"Gear {evt.ButtonId} release ignored");
+            }
+            ApplyGearChange(targetGear, handbrakeEngaged: _lastDrivingHandbrake == true || _lastGtaHandbrake == true, telemetry);
+            string label = targetGear switch { 0 => "P", 1 => "R", 2 => "N", _ => "D" };
+            return new ButtonExecutionResult("ok", $"Gear -> {label} ({TransmissionMode})");
         }
 
         if (!_keymap.TryGet(evt.ButtonId, out var binding))
@@ -130,12 +197,16 @@ public sealed class ButtonBoxController
             _lastDrivingHandbrake = packet.IsHandbrakeEngaged;
         }
 
-        // 2. P/R/N/D Automatic ETS2 mapping (P = Neutral + Parking Brake ON)
+        // 2. P/R/N/D Automatic ETS2 mapping (Simple Auto vs Real Auto)
         if (_lastDrivingGear != packet.Gear)
         {
             if (_lastDrivingGear is not null)
             {
-                ApplyAutomaticGearTransition(_lastDrivingGear.Value, packet.Gear, packet.IsHandbrakeEngaged, telemetry);
+                ApplyGearChange(packet.Gear, packet.IsHandbrakeEngaged, telemetry);
+            }
+            else
+            {
+                lock (_gate) { _currentGear = packet.Gear; }
             }
             _lastDrivingGear = packet.Gear;
         }
@@ -220,6 +291,54 @@ public sealed class ButtonBoxController
             else
                 _injector.KeyUp(horn.ScanCode, horn.Extended, horn.Key);
             _lastDrivingHorn = packet.HornActive;
+        }
+    }
+
+    private void ApplyGearChange(byte nextGear, bool handbrakeEngaged, Ets2TelemetrySnapshot telemetry)
+    {
+        byte prevGear;
+        string mode;
+        bool wasSimpleParkEngaged;
+        lock (_gate)
+        {
+            prevGear = _currentGear;
+            mode = _transmissionMode;
+            wasSimpleParkEngaged = _simpleAutoParkingBrakeEngaged;
+            _currentGear = nextGear;
+        }
+
+        const int holdMs = 65;
+
+        if (mode == "real_auto")
+        {
+            ApplyAutomaticGearTransition(prevGear, nextGear, handbrakeEngaged, telemetry);
+            return;
+        }
+
+        // Simple Automatic / GTA V:
+        // P engages parking brake (Space) on entry and releases on exit even when telemetry.SdkActive == false.
+        if (!_keymap.TryGet("parking_brake", out var pb))
+        {
+            return;
+        }
+
+        if (nextGear == 0)
+        {
+            bool needsEngage = telemetry.SdkActive ? !telemetry.ParkingBrake : !wasSimpleParkEngaged;
+            if (needsEngage)
+            {
+                _injector.Tap(pb.ScanCode, pb.Extended, holdMs, pb.Key);
+            }
+            lock (_gate) { _simpleAutoParkingBrakeEngaged = true; }
+        }
+        else if (prevGear == 0)
+        {
+            bool needsRelease = telemetry.SdkActive ? telemetry.ParkingBrake : wasSimpleParkEngaged;
+            if (needsRelease && !handbrakeEngaged)
+            {
+                _injector.Tap(pb.ScanCode, pb.Extended, holdMs, pb.Key);
+            }
+            lock (_gate) { _simpleAutoParkingBrakeEngaged = false; }
         }
     }
 
@@ -315,6 +434,20 @@ public sealed class ButtonBoxController
             else
                 _injector.KeyUp(GtaScanE, false, "E");
             _lastGtaHorn = packet.HornActive;
+        }
+
+        // 5. P/R/N/D Gear state (Simple Auto: P engages/releases Space, R/N/D tracked for analog routing)
+        if (_lastDrivingGear != packet.Gear)
+        {
+            if (_lastDrivingGear is not null)
+            {
+                ApplyGearChange(packet.Gear, packet.IsHandbrakeEngaged, new Ets2TelemetrySnapshot { SdkActive = false });
+            }
+            else
+            {
+                lock (_gate) { _currentGear = packet.Gear; }
+            }
+            _lastDrivingGear = packet.Gear;
         }
     }
 

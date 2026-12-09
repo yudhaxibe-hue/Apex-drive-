@@ -43,6 +43,8 @@ import com.apexdrive.core.steering.SimSteeringPresets
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
+import com.apexdrive.core.steering.ThemeMode
+import com.apexdrive.core.steering.TransportMode
 import com.apexdrive.core.transport.ConnectionTelemetry
 import com.apexdrive.core.transport.DiscoveredHost
 import com.apexdrive.core.ui.ApexPalette
@@ -77,6 +79,14 @@ fun SteeringSettingsScreen(
     onCheckUpdates: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
+    transportMode: TransportMode = TransportMode.AUTO,
+    onTransportModeChanged: (TransportMode) -> Unit = {},
+    onConnectUsbAdb: () -> Unit = {},
+    transmissionMode: String = "simple_auto",
+    onTransmissionModeChanged: (String) -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.DARK,
+    onThemeModeChanged: (ThemeMode) -> Unit = {},
+    onOpenKeymapping: () -> Unit = {},
     onCalibrateNow: () -> Unit,
     onSaveAll: (
         steeringSettings: SteeringSettings,
@@ -97,6 +107,7 @@ fun SteeringSettingsScreen(
     var inputMode by remember { mutableStateOf(currentSettings.inputMode) }
     var maxAngle by remember { mutableFloatStateOf(currentSettings.maxAngleDegrees) }
     var visualWheelLock by remember { mutableFloatStateOf(currentSettings.visualMaxWheelDegrees) }
+    var touchWheelMax by remember { mutableFloatStateOf(currentSettings.touchWheelMaxDegrees) }
     var deadZoneDeg by remember { mutableFloatStateOf(currentSettings.deadZoneDegrees) }
     var sensitivity by remember { mutableFloatStateOf(currentSettings.sensitivity) }
     var curveType by remember { mutableStateOf(currentSettings.responseCurve) }
@@ -193,6 +204,7 @@ fun SteeringSettingsScreen(
                                     inputMode = inputMode,
                                     maxAngleDegrees = maxAngle.coerceIn(30f, 180f),
                                     visualMaxWheelDegrees = visualWheelLock.coerceIn(60f, 180f),
+                                    touchWheelMaxDegrees = touchWheelMax.coerceIn(180f, 360f),
                                     deadZoneDegrees = deadZoneDeg.coerceIn(0f, 12f),
                                     deadZoneFraction = null,
                                     sensitivity = sensitivity.coerceIn(0.4f, 2.2f),
@@ -201,7 +213,7 @@ fun SteeringSettingsScreen(
                                     adaptRatioAt20Percent = adaptRatio20.coerceIn(0.20f, 0.60f),
                                     speedAdaptiveDamping = speedAdaptiveDamping,
                                     touchSelfCenterOnRelease = touchSelfCenter,
-                                    smoothingTimeConstantSeconds = (smoothingMs / 1000f).coerceIn(0.005f, 0.25f),
+                                    smoothingTimeConstantSeconds = (smoothingMs / 1000f).coerceIn(0.0f, 0.25f),
                                     invertDirection = invertAxis
                                 ),
                                 acceleratorSettings.copy(sensitivity = accelSens, responseCurve = accelCurve),
@@ -311,6 +323,22 @@ fun SteeringSettingsScreen(
                                         accent = ApexPalette.AmberGlow,
                                         onClick = onLaunchQrScanner
                                     )
+                                    ActionChipButton(
+                                        label = "Connect via USB (127.0.0.1)",
+                                        icon = Icons.Rounded.Usb,
+                                        accent = ApexPalette.GreenOk,
+                                        onClick = {
+                                            hostInput = "127.0.0.1"
+                                            onConnectUsbAdb()
+                                        }
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    TransportMode.entries.forEach { tm ->
+                                        SelectablePill(tm.label, transportMode == tm, Modifier.weight(1f)) {
+                                            onTransportModeChanged(tm)
+                                        }
+                                    }
                                 }
                                 if (discoveredHosts.isNotEmpty()) {
                                     Row(
@@ -432,6 +460,7 @@ fun SteeringSettingsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.weight(1.3f)) {
                                         SliderSetting("Handheld Lock (±deg -> ${(maxAngle * 2).roundToInt()}° total)", maxAngle, 45f..180f) { maxAngle = it }
+                                        SliderSetting("Touch Wheel Lock (±${touchWheelMax.roundToInt()}°)", touchWheelMax, 180f..360f) { touchWheelMax = it }
                                         if (curveType == ResponseCurveType.ETS2_ADAPT) {
                                             SliderSetting(
                                                 "20% Turn Boost -> ${(adaptRatio20 * 100).roundToInt()}% ETS2 Output",
@@ -441,7 +470,7 @@ fun SteeringSettingsScreen(
                                         }
                                         SliderSetting("Sensitivity (${String.format("%.2f", sensitivity)}x)", sensitivity, 0.5f..2.0f) { sensitivity = it }
                                         SliderSetting("Dead-Zone (${String.format("%.1f", deadZoneDeg)}°)", deadZoneDeg, 0f..8f) { deadZoneDeg = it }
-                                        SliderSetting("Filter Smoothing (${smoothingMs.roundToInt()} ms)", smoothingMs, 8f..120f) { smoothingMs = it }
+                                        SliderSetting("Filter Smoothing (${smoothingMs.roundToInt()} ms)", smoothingMs, 0f..80f) { smoothingMs = it }
                                     }
 
                                     // Live ETS2 Response Curve Visualizer (Shows 20% -> 40% dot clearly)
@@ -585,6 +614,33 @@ fun SteeringSettingsScreen(
                                     is UpdateState.Error -> Text("Update note: ${updateState.message}", color = ApexPalette.AmberGlow, fontSize = 10.sp)
                                     else -> Unit
                                 }
+                            }
+
+                            SettingsCard("Transmission, Theme & 58-Key Mapping") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SelectablePill("Simple Auto / GTA V", transmissionMode == "simple_auto", Modifier.weight(1f)) {
+                                        onTransmissionModeChanged("simple_auto")
+                                    }
+                                    SelectablePill("Real Auto (ETS2)", transmissionMode == "real_auto", Modifier.weight(1f)) {
+                                        onTransmissionModeChanged("real_auto")
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ThemeMode.entries.forEach { tm ->
+                                        SelectablePill("${tm.label} Theme", themeMode == tm, Modifier.weight(1f)) {
+                                            onThemeModeChanged(tm)
+                                        }
+                                    }
+                                }
+                                ActionChipButton(
+                                    label = "Open 58-Key Companion Keymapping",
+                                    icon = Icons.Rounded.Keyboard,
+                                    accent = ApexPalette.AmberGlow,
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenKeymapping()
+                                    }
+                                )
                             }
 
                             SettingsCard("ETS2 Telemetry Units & Custom Key Setup") {

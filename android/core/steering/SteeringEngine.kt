@@ -174,7 +174,11 @@ class SteeringEngine(
         }
 
         val clampedOutput = smoothedSteering.coerceIn(-1.0f, 1.0f)
-        val visualMax = settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        val visualMax = if (settings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
+            settings.touchWheelMaxDegrees.coerceIn(180.0f, 540.0f)
+        } else {
+            settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        }
         val visualDeg = (clampedOutput * visualMax).coerceIn(-visualMax, visualMax)
 
         return ProcessedSteering(
@@ -202,7 +206,11 @@ class SteeringEngine(
         } else {
             (sign(clamped) * evaluateCurve(abs(clamped), settings, vehicleSpeedKmh)).coerceIn(-1.0f, 1.0f)
         }
-        val visualMax = settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        val visualMax = if (settings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
+            settings.touchWheelMaxDegrees.coerceIn(180.0f, 540.0f)
+        } else {
+            settings.visualMaxWheelDegrees.coerceIn(45.0f, 540.0f)
+        }
         val maxAngle = settings.maxAngleDegrees.coerceAtLeast(10f)
         return ProcessedSteering(
             normalizedSteering = curved,

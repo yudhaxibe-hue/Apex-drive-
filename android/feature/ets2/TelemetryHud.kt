@@ -1,16 +1,22 @@
 package com.apexdrive.feature.ets2
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +63,12 @@ fun TelemetryHud(
         null
     }
 
+    val speedKmh = (telemetry.speedMps * 3.6f).coerceAtLeast(0f)
+    val speedFrac = if (active) (speedKmh / 160f).coerceIn(0f, 1f) else 0f
+    val fuelFrac = if (active && telemetry.fuelCapacityLiters > 0f) {
+        (telemetry.fuelLiters / telemetry.fuelCapacityLiters).coerceIn(0f, 1f)
+    } else 0f
+
     Column(
         verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
         modifier = modifier
@@ -70,23 +82,71 @@ fun TelemetryHud(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = speedStr,
-                    color = if (active) Color.White else ApexPalette.TextSecondary,
-                    fontSize = if (compact) 15.sp else 24.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                    maxLines = 1
-                )
-                Text(
-                    text = speedUnit,
-                    color = ApexPalette.CyanTelemetry,
-                    fontSize = if (compact) 8.sp else 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
+            // Compact Analog Arc Speedometer + Digital Readout
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (compact) 26.dp else 36.dp)) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 2.5.dp.toPx()
+                        val pad = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = Color(0xFF232936),
+                            startAngle = 140f,
+                            sweepAngle = 260f,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        if (active && speedFrac > 0.01f) {
+                            drawArc(
+                                color = ApexPalette.CyanTelemetry,
+                                startAngle = 140f,
+                                sweepAngle = 260f * speedFrac,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "SPD",
+                        color = if (active) ApexPalette.CyanTelemetry else ApexPalette.TextSecondary,
+                        fontSize = if (compact) 6.sp else 7.5.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = speedStr,
+                            color = if (active) Color.White else ApexPalette.TextSecondary,
+                            fontSize = if (compact) 14.sp else 20.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = speedUnit,
+                            color = ApexPalette.CyanTelemetry,
+                            fontSize = if (compact) 7.5.sp else 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    if (active && (telemetry.telemetrySource == "estimated" || telemetry.telemetrySource == "sim")) {
+                        Text(
+                            text = if (telemetry.telemetrySource == "sim") "SIM" else "EST",
+                            color = ApexPalette.AmberGlow,
+                            fontSize = 6.5.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             Box(
@@ -108,9 +168,43 @@ fun TelemetryHud(
                 )
             }
 
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Compact Fuel Arc + Value
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (compact) 20.dp else 26.dp)) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 2.dp.toPx()
+                        val pad = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = Color(0xFF232936),
+                            startAngle = 140f,
+                            sweepAngle = 260f,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        if (active && fuelFrac > 0.01f) {
+                            drawArc(
+                                color = if (telemetry.fuelWarning) ApexPalette.RedAlert else ApexPalette.AmberGlow,
+                                startAngle = 140f,
+                                sweepAngle = 260f * fuelFrac,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "F",
+                        color = ApexPalette.AmberGlow,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
                 Text(
-                    text = if (active) "$fuelStr$fuelUnit ($fuelPctStr)" else "-- $fuelUnit",
+                    text = if (active) "$fuelStr$fuelUnit" else "-- $fuelUnit",
                     color = ApexPalette.AmberGlow,
                     fontSize = if (compact) 9.sp else 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -121,17 +215,58 @@ fun TelemetryHud(
                 )
             }
 
-            if (!active && onPairClick != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(ApexPalette.CyanTelemetry.copy(alpha = 0.14f))
-                        .border(1.dp, ApexPalette.CyanTelemetry.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-                        .clickable { onPairClick() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text("Pair", color = ApexPalette.CyanTelemetry, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+            if (!active) {
+                val linked = telemetry.wsConnected
+                if (linked) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(ApexPalette.GreenOk.copy(alpha = 0.14f))
+                            .border(1.dp, ApexPalette.GreenOk.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text("LINKED", color = ApexPalette.GreenOk, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                } else if (onPairClick != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(ApexPalette.CyanTelemetry.copy(alpha = 0.14f))
+                            .border(1.dp, ApexPalette.CyanTelemetry.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                            .clickable { onPairClick() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("Pair", color = ApexPalette.CyanTelemetry, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+
+        // Shift-Light LEDs (green -> amber -> red)
+        if (rpmFraction != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth().height(4.dp)
+            ) {
+                val ledCount = 10
+                val litCount = (rpmFraction * ledCount).toInt()
+                for (i in 0 until ledCount) {
+                    val lit = i < litCount
+                    val color = when {
+                        !lit -> Color(0xFF1E232D)
+                        i >= 8 -> ApexPalette.RedAlert
+                        i >= 6 -> ApexPalette.AmberGlow
+                        else -> ApexPalette.GreenOk
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(color)
+                    )
                 }
             }
         }

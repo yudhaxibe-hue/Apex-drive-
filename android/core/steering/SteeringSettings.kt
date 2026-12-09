@@ -80,6 +80,7 @@ data class SteeringSettings(
     val inputMode: SteeringInputMode = SteeringInputMode.GYRO,
     val maxAngleDegrees: Float = 90.0f, // 180° total lock (±90° handheld) default for easy control
     val visualMaxWheelDegrees: Float = 135.0f,
+    val touchWheelMaxDegrees: Float = 360.0f,
     val deadZoneDegrees: Float = 2.0f,
     val deadZoneFraction: Float? = null,
     val sensitivity: Float = 1.0f,
@@ -88,7 +89,7 @@ data class SteeringSettings(
     val adaptRatioAt20Percent: Float = 0.40f, // 20% phone turn -> 40% ETS2 wheel turn by default
     val speedAdaptiveDamping: Boolean = true,
     val touchSelfCenterOnRelease: Boolean = true,
-    val smoothingTimeConstantSeconds: Float = 0.035f,
+    val smoothingTimeConstantSeconds: Float = 0.015f,
     val invertDirection: Boolean = false
 ) {
     fun effectiveDeadZoneDegrees(): Float {
@@ -103,6 +104,18 @@ data class SteeringSettings(
 enum class DriveLayoutStyle(val label: String) {
     CLASSIC("Classic"),
     TWO_THUMB("Two-thumb (experimental)")
+}
+
+enum class TransportMode(val label: String) {
+    AUTO("Auto (USB / Wi-Fi)"),
+    WIFI_UDP("Wi-Fi UDP (:53535)"),
+    USB_ADB("USB Cable (WS :53536)")
+}
+
+enum class ThemeMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System")
 }
 
 data class CockpitLayoutSettings(

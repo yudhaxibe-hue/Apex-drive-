@@ -12,6 +12,17 @@ public protocol KeyEventSink: AnyObject {
     func sendKey(keyCode: UInt16, keyDown: Bool) -> Bool
 }
 
+public protocol MouseEventSink: AnyObject {
+    func moveRelative(dx: Double, dy: Double) -> Bool
+    func mouseClick(button: String, action: String) -> Bool
+    func mouseScroll(dx: Double, dy: Double) -> Bool
+}
+
+public enum TransmissionMode: String, Codable, Sendable, CaseIterable {
+    case simpleAuto = "simple_auto"
+    case realAuto = "real_auto"
+}
+
 public enum KeyCodeCatalog {
     private static let map: [String: UInt16] = [
         "A": 0, "S": 1, "D": 2, "F": 3, "H": 4, "G": 5, "Z": 6, "X": 7,
@@ -21,14 +32,15 @@ public enum KeyCodeCatalog {
         "]": 30, "O": 31, "U": 32, "[": 33, "I": 34, "P": 35, "L": 37,
         "J": 38, "'": 39, "K": 40, ";": 41, ",": 43, "/": 44, "N": 45, "M": 46,
         ".": 47, "TAB": 48, "SPACE": 49, "RETURN": 36, "ENTER": 36,
-        "ESC": 53, "SHIFT": 56, "LSHIFT": 56, "CTRL": 59, "LCTRL": 59, "OPTION": 58,
+        "ESC": 53, "SHIFT": 56, "LSHIFT": 56, "LEFTSHIFT": 56, "RSHIFT": 60, "RIGHTSHIFT": 60,
+        "CTRL": 59, "LCTRL": 59, "LEFTCONTROL": 59, "CONTROL": 59, "RCTRL": 62, "RIGHTCONTROL": 62, "OPTION": 58,
         "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98, "F8": 100,
         "PGUP": 116, "PAGEUP": 116, "PGDN": 121, "PAGEDOWN": 121,
         "HOME": 115, "END": 119, "INS": 114, "INSERT": 114, "DEL": 117, "DELETE": 117,
         "NUM0": 82, "NUMPAD0": 82, "NUM1": 83, "NUMPAD1": 83, "NUM2": 84, "NUMPAD2": 84,
         "NUM3": 85, "NUMPAD3": 85, "NUM4": 86, "NUMPAD4": 86, "NUM6": 88, "NUMPAD6": 88,
         "NUM7": 89, "NUMPAD7": 89, "NUM8": 91, "NUMPAD8": 91, "NUM9": 92, "NUMPAD9": 92,
-        "NUM.": 65, "NUMPADDOT": 65, "NUM+": 69, "NUMPADPLUS": 69, "NUM-": 78, "NUMPADMINUS": 78,
+        "NUM.": 65, "NUMPADDOT": 65, "NUMPADPERIOD": 65, "NUM+": 69, "NUMPADPLUS": 69, "NUM-": 78, "NUMPADMINUS": 78,
         "LEFT": 123, "RIGHT": 124, "DOWN": 125, "UP": 126
     ]
 
@@ -78,6 +90,114 @@ public final class SystemCGEventSink: KeyEventSink, @unchecked Sendable {
     }
 }
 
+public final class SystemCGMouseSink: MouseEventSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var leftButtonDown = false
+
+    public init() {}
+
+    private func clampedLocation(dx: Double, dy: Double) -> CGPoint {
+        #if canImport(CoreGraphics)
+        let current = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
+        var targetX = current.x + dx
+        var targetY = current.y + dy
+        var displayCount: UInt32 = 0
+        var displayId = CGMainDisplayID()
+        if CGGetDisplaysWithPoint(current, 1, &displayId, &displayCount) == .success, displayCount > 0 {
+            let bounds = CGDisplayBounds(displayId)
+            targetX = min(max(targetX, bounds.minX), bounds.maxX - 1.0)
+            targetY = min(max(targetY, bounds.minY), bounds.maxY - 1.0)
+        } else {
+            let bounds = CGDisplayBounds(CGMainDisplayID())
+            targetX = min(max(targetX, bounds.minX), bounds.maxX - 1.0)
+            targetY = min(max(targetY, bounds.minY), bounds.maxY - 1.0)
+        }
+        return CGPoint(x: targetX, y: targetY)
+        #else
+        return .zero
+        #endif
+    }
+
+    public func moveRelative(dx: Double, dy: Double) -> Bool {
+        #if canImport(ApplicationServices) && canImport(CoreGraphics)
+        guard AXIsProcessTrusted() else { return false }
+        let target = clampedLocation(dx: dx, dy: dy)
+        lock.lock()
+        let isDragging = leftButtonDown
+        lock.unlock()
+        let type: CGEventType = isDragging ? .leftMouseDragged : .mouseMoved
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: target, mouseButton: .left) else {
+            return false
+        }
+        event.post(tap: .cghidEventTap)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    public func mouseClick(button: String, action: String) -> Bool {
+        #if canImport(ApplicationServices) && canImport(CoreGraphics)
+        guard AXIsProcessTrusted() else { return false }
+        let pos = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
+        let cgButton: CGMouseButton
+        let downType: CGEventType
+        let upType: CGEventType
+        switch button.lowercased() {
+        case "right":
+            cgButton = .right
+            downType = .rightMouseDown
+            upType = .rightMouseUp
+        case "middle":
+            cgButton = .center
+            downType = .otherMouseDown
+            upType = .otherMouseUp
+        default:
+            cgButton = .left
+            downType = .leftMouseDown
+            upType = .leftMouseUp
+        }
+
+        let act = action.lowercased()
+        if act == "press" || act == "tap" {
+            if cgButton == .left {
+                lock.lock(); leftButtonDown = true; lock.unlock()
+            }
+            CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pos, mouseButton: cgButton)?.post(tap: .cghidEventTap)
+        }
+        if act == "release" || act == "tap" {
+            if cgButton == .left {
+                lock.lock(); leftButtonDown = false; lock.unlock()
+            }
+            CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pos, mouseButton: cgButton)?.post(tap: .cghidEventTap)
+        }
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    public func mouseScroll(dx: Double, dy: Double) -> Bool {
+        #if canImport(ApplicationServices) && canImport(CoreGraphics)
+        guard AXIsProcessTrusted() else { return false }
+        guard let event = CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: .pixel,
+            wheelCount: 2,
+            wheel1: Int32(dy.rounded()),
+            wheel2: Int32(dx.rounded()),
+            wheel3: 0
+        ) else {
+            return false
+        }
+        event.post(tap: .cghidEventTap)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
 public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     public let displayName = "Keyboard & Mouse Fallback"
     public let kind: ProfileInputMode = .keyboardMouse
@@ -86,12 +206,23 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     public let limitationDisclosure = "Keyboard keys are digital/binary only. Analog steering fidelity and proportional pedal pressure (10%/50%/100%) require a verified virtual gamepad in Milestone 5."
 
     private let sink: KeyEventSink
+    private let mouseSink: MouseEventSink
+    public let keymapStore: KeymapStore
     private let queue = DispatchQueue(label: "com.apexdrive.kbmouse.adapter", qos: .userInteractive)
     private var heldKeyCodes: Set<UInt16> = []
     private var lastHeadlights: Bool?
     private var lastCamera: Bool?
     private var lastTurnState: TurnIndicatorState?
     private var lastGear: UInt8?
+    private var lastPacketGear: UInt8?
+    private var wsGearOverride: UInt8?
+    private var hasObservedNonParkGear: Bool = false
+    private var _transmissionMode: TransmissionMode = .simpleAuto
+
+    public var transmissionMode: TransmissionMode {
+        get { queue.sync { _transmissionMode } }
+        set { queue.sync { _transmissionMode = newValue } }
+    }
 
     // PWM Proportional Duty-Cycle Engine (Smooth Analog Steering & Pedals for Keyboard Games)
     private var pwmTimer: DispatchSourceTimer?
@@ -126,7 +257,24 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
     ]
 
     public func triggerEts2Button(buttonId: String, action: String) -> (ok: Bool, reason: String) {
-        guard let keyName = Self.ets2ActionKeyMap[buttonId],
+        switch buttonId {
+        case "gear_park":
+            queue.sync { wsGearOverride = 0; hasObservedNonParkGear = true }
+            return (true, "Gear -> P")
+        case "gear_reverse":
+            queue.sync { wsGearOverride = 1; hasObservedNonParkGear = true }
+            return (true, "Gear -> R")
+        case "gear_neutral":
+            queue.sync { wsGearOverride = 2; hasObservedNonParkGear = true }
+            return (true, "Gear -> N")
+        case "gear_drive":
+            queue.sync { wsGearOverride = 3; hasObservedNonParkGear = true }
+            return (true, "Gear -> D")
+        default:
+            break
+        }
+
+        guard let keyName = keymapStore.key(for: buttonId) ?? Self.ets2ActionKeyMap[buttonId],
               let code = KeyCodeCatalog.keyCode(for: keyName) else {
             return (false, "Unknown ETS2 button '\(buttonId)'")
         }
@@ -179,8 +327,29 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
         }
     }
 
-    public init(sink: KeyEventSink = SystemCGEventSink()) {
+    public init(
+        sink: KeyEventSink = SystemCGEventSink(),
+        mouseSink: MouseEventSink = SystemCGMouseSink(),
+        keymapStore: KeymapStore = KeymapStore()
+    ) {
         self.sink = sink
+        self.mouseSink = mouseSink
+        self.keymapStore = keymapStore
+    }
+
+    public func performMouseMove(dx: Double, dy: Double) -> Bool {
+        guard sink.isPermissionGranted else { return false }
+        return mouseSink.moveRelative(dx: dx, dy: dy)
+    }
+
+    public func performMouseClick(button: String, action: String) -> Bool {
+        guard sink.isPermissionGranted else { return false }
+        return mouseSink.mouseClick(button: button, action: action)
+    }
+
+    public func performMouseScroll(dx: Double, dy: Double) -> Bool {
+        guard sink.isPermissionGranted else { return false }
+        return mouseSink.mouseScroll(dx: dx, dy: dy)
     }
 
     public func requestPermission() {
@@ -197,12 +366,54 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
             let mapping = profile.keyboardMapping
             var desiredKeys: Set<UInt16> = []
 
+            if lastPacketGear != packet.gear {
+                lastPacketGear = packet.gear
+                wsGearOverride = nil
+            }
+            if packet.gear != 0 {
+                hasObservedNonParkGear = true
+            }
+            let effectiveGear = wsGearOverride ?? packet.gear
+            let isDrivingProfile = profile.profileId == ProfileStore.ets2ProfileId
+                || profile.profileId == ProfileStore.gta5ProfileId
+                || profile.profileId == "apex-profile-gta5-browser"
+                || hasObservedNonParkGear
+
             let rawSteer = Double(packet.steering)
             let steer = profile.steering.invertSteering ? -rawSteer : rawSteer
             let steerLeftCode = KeyCodeCatalog.keyCode(for: mapping.steerLeftKey)
             let steerRightCode = KeyCodeCatalog.keyCode(for: mapping.steerRightKey)
             let accelCode = KeyCodeCatalog.keyCode(for: mapping.acceleratorKey)
             let brakeCode = KeyCodeCatalog.keyCode(for: mapping.brakeKey)
+
+            // Resolve effective Gas & Brake according to TransmissionMode & P/R/N/D gear
+            var effectiveAccel: Double = Double(packet.accelerator)
+            var effectiveBrake: Double = Double(packet.brake)
+            var forceHandbrakeForParkOrStop = false
+
+            if _transmissionMode == .simpleAuto && isDrivingProfile {
+                switch effectiveGear {
+                case 0: // Park (P): block W/S and engage parking brake
+                    effectiveAccel = 0.0
+                    effectiveBrake = 0.0
+                    forceHandbrakeForParkOrStop = true
+                case 2: // Neutral (N): block W/S movement
+                    effectiveAccel = 0.0
+                    effectiveBrake = 0.0
+                case 1: // Reverse (R): Gas drives BACKWARD (brakeKey S); Brake stops
+                    let gas = Double(packet.accelerator)
+                    let brk = Double(packet.brake)
+                    effectiveAccel = 0.0
+                    if brk >= mapping.pedalThreshold {
+                        effectiveBrake = 0.0
+                        forceHandbrakeForParkOrStop = true
+                    } else {
+                        effectiveBrake = gas
+                    }
+                default: // Drive (D, 3): normal W/S
+                    break
+                }
+            }
 
             if mapping.enablePWM {
                 // Analog PWM Proportional Duty-Cycle for Steering
@@ -219,20 +430,18 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
                 }
 
                 // Analog PWM Proportional Duty-Cycle for Accelerator
-                let rawAccel = Double(packet.accelerator)
-                if rawAccel >= mapping.pedalThreshold, let k = accelCode {
+                if effectiveAccel >= mapping.pedalThreshold, let k = accelCode {
                     let range = max(0.01, 1.0 - mapping.pedalThreshold)
-                    let duty = min(1.0, max(0.0, (rawAccel - mapping.pedalThreshold) / range))
+                    let duty = min(1.0, max(0.0, (effectiveAccel - mapping.pedalThreshold) / range))
                     updatePwmAccel(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
                 } else {
                     updatePwmAccel(key: nil, duty: 0.0, periodMs: mapping.pwmCyclePeriodMs)
                 }
 
-                // Analog PWM Proportional Duty-Cycle for Brake
-                let rawBrake = Double(packet.brake)
-                if rawBrake >= mapping.pedalThreshold, let k = brakeCode {
+                // Analog PWM Proportional Duty-Cycle for Brake / Reverse
+                if effectiveBrake >= mapping.pedalThreshold, let k = brakeCode {
                     let range = max(0.01, 1.0 - mapping.pedalThreshold)
-                    let duty = min(1.0, max(0.0, (rawBrake - mapping.pedalThreshold) / range))
+                    let duty = min(1.0, max(0.0, (effectiveBrake - mapping.pedalThreshold) / range))
                     updatePwmBrake(key: k, duty: duty, periodMs: mapping.pwmCyclePeriodMs)
                 } else {
                     updatePwmBrake(key: nil, duty: 0.0, periodMs: mapping.pwmCyclePeriodMs)
@@ -244,16 +453,17 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
                 } else if steer >= mapping.steerThreshold, let k = steerRightCode {
                     desiredKeys.insert(k)
                 }
-                if Double(packet.accelerator) >= mapping.pedalThreshold, let k = accelCode {
+                if effectiveAccel >= mapping.pedalThreshold, let k = accelCode {
                     desiredKeys.insert(k)
                 }
-                if Double(packet.brake) >= mapping.pedalThreshold, let k = brakeCode {
+                if effectiveBrake >= mapping.pedalThreshold, let k = brakeCode {
                     desiredKeys.insert(k)
                 }
             }
 
             // Hold-while-active controls
-            if packet.isHandbrakeEngaged, let k = KeyCodeCatalog.keyCode(for: mapping.handbrakeKey) {
+            if (packet.isHandbrakeEngaged || (forceHandbrakeForParkOrStop && profile.profileId != ProfileStore.ets2ProfileId)),
+               let k = KeyCodeCatalog.keyCode(for: mapping.handbrakeKey) {
                 desiredKeys.insert(k)
             }
             if packet.hornActive, let k = KeyCodeCatalog.keyCode(for: mapping.hornKey) {
@@ -321,33 +531,43 @@ public final class KeyboardMouseAdapter: InputAdapter, @unchecked Sendable {
             }
             lastCamera = packet.cameraViewToggle
 
-            if let prevGear = lastGear, prevGear != packet.gear {
-                func toLinear(_ g: UInt8) -> Int {
-                    switch g {
-                    case 1: return 0 // R
-                    case 0: return 1 // P -> N
-                    case 2: return 1 // N
-                    case 3: return 2 // D
-                    default: return 1
+            if let prevGear = lastGear, prevGear != effectiveGear {
+                if _transmissionMode == .simpleAuto {
+                    if profile.profileId == ProfileStore.ets2ProfileId && (prevGear == 0 || effectiveGear == 0) {
+                        // ETS2 Parking Brake is a toggle key (Space): pulse on P entry & exit
+                        pulseKeyLocked(mapping.handbrakeKey)
                     }
-                }
-                let diff = toLinear(packet.gear) - toLinear(prevGear)
-                if diff != 0 {
-                    let keyName = diff > 0 ? mapping.gearUpKey : mapping.gearDownKey
-                    let steps = abs(diff)
-                    for stepIdx in 0..<steps {
-                        if stepIdx == 0 {
-                            pulseKeyLocked(keyName)
-                        } else {
-                            let delaySec = 0.10 * Double(stepIdx)
-                            queue.asyncAfter(deadline: .now() + delaySec) { [weak self] in
-                                self?.pulseKeyLocked(keyName)
+                } else {
+                    if prevGear == 0 || effectiveGear == 0 {
+                        pulseKeyLocked(mapping.handbrakeKey)
+                    }
+                    func toLinear(_ g: UInt8) -> Int {
+                        switch g {
+                        case 1: return 0 // R
+                        case 0: return 1 // P -> N
+                        case 2: return 1 // N
+                        case 3: return 2 // D
+                        default: return 1
+                        }
+                    }
+                    let diff = toLinear(effectiveGear) - toLinear(prevGear)
+                    if diff != 0 {
+                        let keyName = diff > 0 ? mapping.gearUpKey : mapping.gearDownKey
+                        let steps = abs(diff)
+                        for stepIdx in 0..<steps {
+                            if stepIdx == 0 {
+                                pulseKeyLocked(keyName)
+                            } else {
+                                let delaySec = 0.10 * Double(stepIdx)
+                                queue.asyncAfter(deadline: .now() + delaySec) { [weak self] in
+                                    self?.pulseKeyLocked(keyName)
+                                }
                             }
                         }
                     }
                 }
             }
-            lastGear = packet.gear
+            lastGear = effectiveGear
 
             lastActionSummary = heldKeyCodes.isEmpty ? "Neutral (no keys held)" : "Holding \(heldKeyCodes.count) key(s)"
         }

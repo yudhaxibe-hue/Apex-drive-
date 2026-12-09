@@ -197,13 +197,13 @@ public final class ProfileStore: @unchecked Sendable {
                 displayName: "Euro Truck Simulator 2 (ETS2)",
                 match: ProfileMatchCriteria(bundleIdentifier: "com.scssoft.ets2"),
                 inputMode: .keyboardMouse,
-                keyboardMapping: KeyboardMappingConfig(),
+                keyboardMapping: KeyboardMappingConfig(pwmCyclePeriodMs: 25.0),
                 evidence: ProfileEvidence(
                     status: .gameVerified,
-                    notes: "Euro Truck Simulator 2 profile (WASD + Space + Turn [/] + L lights + C camera + H horn + Q/E gears, 40ms PWM smooth steering & pedals).",
+                    notes: "Euro Truck Simulator 2 profile (WASD + Space + Turn [/] + L lights + C camera + H horn + Q/E gears, 25ms PWM smooth steering & pedals).",
                     source: "Steam / Native macOS",
-                    steeringBehaviorNote: "40ms PWM duty-cycled A/D steering",
-                    pedalBehaviorNote: "40ms PWM proportional W/S throttle & braking"
+                    steeringBehaviorNote: "25ms PWM duty-cycled A/D steering",
+                    pedalBehaviorNote: "25ms PWM proportional W/S throttle & braking"
                 )
             ),
             GameProfile(
@@ -223,14 +223,14 @@ public final class ProfileStore: @unchecked Sendable {
                     steerThreshold: 0.08,
                     pedalThreshold: 0.08,
                     enablePWM: true,
-                    pwmCyclePeriodMs: 35.0
+                    pwmCyclePeriodMs: 25.0
                 ),
                 evidence: ProfileEvidence(
                     status: .gameVerified,
-                    notes: "GTA V driving profile (WASD + Space handbrake + H headlights + V camera + E horn, 35ms PWM smooth steering & throttle) for DRIVE mode across Native, CrossOver, Wine, Whisky, Heroic, Steam, and Rockstar Launcher.",
+                    notes: "GTA V driving profile (WASD + Space handbrake + H headlights + V camera + E horn, 25ms PWM smooth steering & throttle) for DRIVE mode across Native, CrossOver, Wine, Whisky, Heroic, Steam, and Rockstar Launcher.",
                     source: "CrossOver / Wine / Steam / Rockstar",
-                    steeringBehaviorNote: "35ms PWM duty-cycled A/D steering for smooth cornering without binary snapping",
-                    pedalBehaviorNote: "35ms PWM proportional W/S throttle & braking"
+                    steeringBehaviorNote: "25ms PWM duty-cycled A/D steering for smooth cornering without binary snapping",
+                    pedalBehaviorNote: "25ms PWM proportional W/S throttle & braking"
                 )
             ),
             GameProfile(
@@ -250,11 +250,11 @@ public final class ProfileStore: @unchecked Sendable {
                     steerThreshold: 0.08,
                     pedalThreshold: 0.08,
                     enablePWM: true,
-                    pwmCyclePeriodMs: 35.0
+                    pwmCyclePeriodMs: 25.0
                 ),
                 evidence: ProfileEvidence(
                     status: .limited,
-                    notes: "Optimized for GTA 5 web browser ports using 35ms PWM analog steering & throttle duty-cycling to prevent keyboard jerking.",
+                    notes: "Optimized for GTA 5 web browser ports using 25ms PWM analog steering & throttle duty-cycling to prevent keyboard jerking.",
                     source: "Browser (Manual Override)",
                     steeringBehaviorNote: "PWM duty-cycled A/D micro-pulsing for smooth rack turning without binary snapping",
                     pedalBehaviorNote: "Proportional W/S throttle and trail-braking via PWM duty cycle",

@@ -164,11 +164,11 @@ fun DashboardCockpitScreen(
         processedSteering.isCalibrationValid,
         steeringSettings.inputMode
     ) {
-        if (steeringSettings.inputMode == SteeringInputMode.GYRO) {
+        if (steeringSettings.inputMode == SteeringInputMode.GYRO || steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
             hapticController.onSteeringUpdated(
                 rawAngleDegrees = processedSteering.rawAngleDegrees,
                 visualWheelDegrees = processedSteering.visualWheelDegrees,
-                maxAngleDegrees = steeringSettings.maxAngleDegrees,
+                maxAngleDegrees = if (steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) steeringSettings.touchWheelMaxDegrees else steeringSettings.maxAngleDegrees,
                 deadZoneDegrees = steeringSettings.effectiveDeadZoneDegrees(),
                 isCalibrated = processedSteering.isCalibrationValid
             )
@@ -370,10 +370,10 @@ fun DashboardCockpitScreen(
                 // Bottom-left (or swapped) Touch Wheel or Wide KEYS
                 when (steeringSettings.inputMode) {
                     SteeringInputMode.TOUCH_WHEEL -> {
-                        val twoThumbWheelSize = (182.dp * s).coerceIn(150.dp, 194.dp)
+                        val twoThumbWheelSize = (202.dp * s).coerceIn(168.dp, 214.dp)
                         SteeringWheelView(
                             steeringAngleDegrees = processedSteering.visualWheelDegrees,
-                            maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
+                            maxVisualLockDegrees = steeringSettings.touchWheelMaxDegrees,
                             isHornActive = secondaryState.hornActive,
                             onHornPress = { dispatch(ControllerAction.PressHorn) },
                             onHornRelease = { dispatch(ControllerAction.ReleaseHorn) },
@@ -478,35 +478,6 @@ fun DashboardCockpitScreen(
                                     }
                             ) {
                                 Text(label, color = if (active) ApexPalette.AmberGlow else ApexPalette.TextSecondary, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                            }
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .width(150.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF14161C))
-                            .border(1.dp, Color(0xFF2B303B), RoundedCornerShape(8.dp))
-                            .padding(3.dp)
-                            .testTag("mode_switch_pill")
-                    ) {
-                        listOf(
-                            SteeringInputMode.GYRO to "GYRO",
-                            SteeringInputMode.TOUCH_WHEEL to "WHEEL",
-                            SteeringInputMode.STEER_BUTTONS to "KEYS"
-                        ).forEach { (mode, shortLabel) ->
-                            val active = steeringSettings.inputMode == mode
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (active) ApexPalette.AmberGlow.copy(alpha = 0.22f) else Color.Transparent)
-                                    .clickable { onInputModeSelected?.invoke(mode) }
-                            ) {
-                                Text(shortLabel, color = if (active) ApexPalette.AmberGlow else ApexPalette.TextSecondary, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
@@ -689,7 +660,11 @@ fun DashboardCockpitScreen(
             SteeringInputMode.GYRO, SteeringInputMode.TOUCH_WHEEL -> {
                 SteeringWheelView(
                     steeringAngleDegrees = processedSteering.visualWheelDegrees,
-                    maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
+                    maxVisualLockDegrees = if (steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
+                        steeringSettings.touchWheelMaxDegrees
+                    } else {
+                        steeringSettings.visualMaxWheelDegrees
+                    },
                     isHornActive = secondaryState.hornActive,
                     onHornPress = { dispatch(ControllerAction.PressHorn) },
                     onHornRelease = { dispatch(ControllerAction.ReleaseHorn) },
@@ -915,50 +890,6 @@ fun DashboardCockpitScreen(
                     .offset(x = gearX, y = 70.dp * s)
                     .testTag("gear_selector")
             )
-
-            // Right Inner Middle: Quick Input Mode Selector Pill (Gyro | Wheel | Keys) so driver switches cleanly in 1 tap
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .offset(x = cx + (166.dp * s), y = 148.dp * s)
-                    .width(136.dp * s)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF14161C))
-                    .border(1.dp, Color(0xFF2B303B), RoundedCornerShape(8.dp))
-                    .padding(3.dp)
-                    .testTag("mode_switch_pill")
-            ) {
-                listOf(
-                    SteeringInputMode.GYRO to "GYRO",
-                    SteeringInputMode.TOUCH_WHEEL to "WHEEL",
-                    SteeringInputMode.STEER_BUTTONS to "KEYS"
-                ).forEach { (mode, shortLabel) ->
-                    val active = steeringSettings.inputMode == mode
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(26.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (active) ApexPalette.AmberGlow.copy(alpha = 0.22f) else Color.Transparent)
-                            .border(
-                                width = if (active) 1.dp else 0.dp,
-                                color = if (active) ApexPalette.AmberGlow else Color.Transparent,
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .clickable { onInputModeSelected?.invoke(mode) }
-                    ) {
-                        Text(
-                            text = shortLabel,
-                            color = if (active) ApexPalette.AmberGlow else ApexPalette.TextSecondary,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
 
             // Right Inner Lower: E-BRAKE Handbrake Lever Module
             EBrakeControl(

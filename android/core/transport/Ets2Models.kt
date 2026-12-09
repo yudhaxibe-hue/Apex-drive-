@@ -21,6 +21,8 @@ data class Ets2TelemetryState(
     val sdkActive: Boolean = false,
     val paused: Boolean = false,
     val gameName: String = "ETS2",
+    val telemetrySource: String = "sdk",
+    val transmissionMode: String = "simple_auto",
     val gameTimeMinutes: Int = 0,
     val nextRestStopMinutes: Int = 0,
 
@@ -194,6 +196,8 @@ class DeltaTelemetryMerger {
                 sdkActive = j.optBoolean("sdkActive", false),
                 paused = j.optBoolean("paused", false),
                 gameName = j.optString("gameName", "ETS2"),
+                telemetrySource = j.optString("telemetrySource", "sdk"),
+                transmissionMode = j.optString("transmissionMode", "simple_auto"),
                 gameTimeMinutes = j.optInt("gameTimeMinutes", 0),
                 nextRestStopMinutes = j.optInt("nextRestStopMinutes", 0),
                 speedMps = speedMps,

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -19,17 +20,36 @@ public sealed class CompanionStateView
     public string ActiveMode { get; init; } = "Starting";
     public string ForegroundProcess { get; init; } = "";
     public string MatchedProfile { get; init; } = "None";
+    public string MatchedProfileId { get; init; } = "";
+    public string MatchedGameKind { get; init; } = "";
+    public string ProfileOverride { get; init; } = "auto";
+    public string TransmissionMode { get; init; } = "simple_auto";
     public string ElevationWarning { get; init; } = "";
     public string TelemetryStatus { get; init; } = "Waiting";
+    public string TelemetrySource { get; init; } = "none";
+    public bool EstimateTelemetry { get; init; } = true;
+    public bool PluginInstalled { get; init; }
+    public string PluginStatusSummary { get; init; } = "";
     public string AdapterStatus { get; init; } = "";
     public string PhoneIp { get; init; } = "Not connected";
     public double PacketRateHz { get; init; }
+    public ulong TotalPackets { get; init; }
+    public ulong DroppedPackets { get; init; }
+    public double InterArrivalMs { get; init; }
     public float Steering { get; init; }
     public float Accelerator { get; init; }
     public float Brake { get; init; }
     public float SpeedKmh { get; init; }
+    public float Rpm { get; init; }
     public string GearLabel { get; init; } = "N";
+    public byte CurrentGearByte { get; init; } = 3;
+    public bool HandbrakeEngaged { get; init; }
+    public bool HeadlightsOn { get; init; }
+    public string TurnIndicator { get; init; } = "Off";
+    public bool HornActive { get; init; }
     public int TelemetryClients { get; init; }
+    public bool IsReceiverRunning { get; init; }
+    public bool IsEmergencyDisabled { get; init; }
 }
 
 public sealed class CompanionCoordinator : IDisposable
@@ -43,6 +63,7 @@ public sealed class CompanionCoordinator : IDisposable
     private readonly RenCloudSharedMemoryReader _renCloudReader = new();
     private readonly FunbitRelayReader _funbitRelay = new();
     private readonly FakeEts2Simulator _simulator = new();
+    private readonly FakeEts2Simulator _estimatedSimulator = new();
     private readonly DeltaTelemetryEncoder _deltaEncoder = new(snapshotIntervalFrames: 30);
     private readonly UdpApexReceiver _udp = new(53535);
     private readonly UdpDiscoveryResponder _discovery;
@@ -51,9 +72,16 @@ public sealed class CompanionCoordinator : IDisposable
     private readonly Timer _telemetryTimer;
     private readonly Timer _foregroundTimer;
     private volatile bool _isEmergencyDisabled;
+    private volatile bool _isReceiverRunning;
     private volatile bool _useSimulator;
+    private volatile bool _estimateTelemetry = true;
     private volatile bool _forceSnapshotNext;
     private volatile string _profileOverride = "auto";
+    private string _telemetrySource = "none";
+    private Ets2PluginStatus _pluginStatus = Ets2PluginInstaller.DetectStatus();
+    private DateTimeOffset _lastFunbitProbeUtc = DateTimeOffset.MinValue;
+    private Ets2TelemetrySnapshot? _lastFunbitSnapshot;
+    private DateTimeOffset _lastViewPublishedUtc = DateTimeOffset.MinValue;
     private ForegroundProcessInfo _foreground = new("", 0, false, false);
     private Ets2TelemetrySnapshot _latestTelemetry = new();
     private ControllerPacket? _latestDrivingPacket;
@@ -93,6 +121,33 @@ public sealed class CompanionCoordinator : IDisposable
         _ => _profileStore.MatchForeground(_foreground.ProcessName, _foreground.WindowTitle)
     };
 
+    public bool EstimateTelemetryFromController
+    {
+        get => _estimateTelemetry;
+        set
+        {
+            _estimateTelemetry = value;
+            _forceSnapshotNext = true;
+            LogAdded?.Invoke($"Estimated speedometer/RPM: {(value ? "Enabled" : "Disabled")}");
+            PublishView(force: true);
+        }
+    }
+
+    public string TransmissionMode
+    {
+        get => _buttonBox.TransmissionMode;
+        set
+        {
+            _buttonBox.TransmissionMode = value;
+            _forceSnapshotNext = true;
+            LogAdded?.Invoke($"Transmission mode switched to: {_buttonBox.TransmissionMode}");
+            PublishView(force: true);
+        }
+    }
+
+    public Ets2Keymap Keymap => _keymap;
+    public IReadOnlyList<GameProfile> Profiles => _profileStore.Profiles;
+    public bool IsReceiverRunning => _isReceiverRunning;
     public bool IsEmergencyDisabled => _isEmergencyDisabled;
 
     public CompanionCoordinator()
@@ -116,6 +171,8 @@ public sealed class CompanionCoordinator : IDisposable
         {
             _analogAdapter.Neutralize();
             _buttonBox.ReleaseAllHeld(reason);
+            _simulator.ResetInputs();
+            _estimatedSimulator.ResetInputs();
             LogAdded?.Invoke($"WATCHDOG: {reason}");
         };
 
@@ -131,12 +188,36 @@ public sealed class CompanionCoordinator : IDisposable
 
     public void Start()
     {
+        if (_isReceiverRunning) return;
         _renCloudReader.Start();
         _udp.Start();
         _discovery.Start();
         _wsHost.Start();
+        _isReceiverRunning = true;
         LogAdded?.Invoke($"Listening UDP :53535, Discovery :53538, WS :53536 (APEX), WS :53537 (Telemetry/ButtonBox), HTTP :5173");
         LogAdded?.Invoke($"Analog adapter: {_analogAdapter.DisplayName} — {_analogAdapter.StatusDetail}");
+        PublishView(force: true);
+    }
+
+    public void StopReceiver()
+    {
+        if (!_isReceiverRunning) return;
+        ReleaseAll("Receiver stopped by user");
+        _simulator.ResetInputs();
+        _estimatedSimulator.ResetInputs();
+        _udp.Stop();
+        _discovery.Stop();
+        _wsHost.Stop();
+        _renCloudReader.Stop();
+        _isReceiverRunning = false;
+        LogAdded?.Invoke("Receiver stopped.");
+        PublishView(force: true);
+    }
+
+    public void ToggleReceiver()
+    {
+        if (_isReceiverRunning) StopReceiver();
+        else Start();
     }
 
     public void ToggleEmergencyDisable()
@@ -204,6 +285,13 @@ public sealed class CompanionCoordinator : IDisposable
         _latestDrivingPacket = packet;
         _ = reply(ApexPacketCodec.EncodeAck(packet.TimestampMs));
 
+        // Feed live phone pedals/gear into simulator & estimated telemetry
+        _simulator.UpdateInputs(packet.Accelerator, packet.Brake, packet.IsHandbrakeEngaged, packet.Gear);
+        _estimatedSimulator.UpdateInputs(packet.Accelerator, packet.Brake, packet.IsHandbrakeEngaged, packet.Gear);
+        _estimatedSimulator.LightsBeamLow = packet.HeadlightsOn;
+        _estimatedSimulator.BlinkerLeftActive = packet.TurnIndicatorState == TurnIndicatorState.Left;
+        _estimatedSimulator.BlinkerRightActive = packet.TurnIndicatorState == TurnIndicatorState.Right;
+
         if (_isEmergencyDisabled || !packet.IsAppActive || _profileStore.StoreFailureReason is not null)
         {
             _analogAdapter.Neutralize();
@@ -217,7 +305,6 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
-        _analogAdapter.ApplyAnalog(packet.Steering, packet.Accelerator, packet.Brake);
         if (string.Equals(profile.GameKind, "gtav", StringComparison.OrdinalIgnoreCase))
         {
             _buttonBox.ApplyGtaVDrivingDiscreteControls(packet);
@@ -226,14 +313,18 @@ public sealed class CompanionCoordinator : IDisposable
         {
             _buttonBox.ApplyDrivingDiscreteControls(packet, _latestTelemetry);
         }
+
+        var (effSteer, effAccel, effBrake) = _buttonBox.TransformAnalogForTransmission(
+            packet.Steering, packet.Accelerator, packet.Brake);
+        _analogAdapter.ApplyAnalog(effSteer, effAccel, effBrake);
     }
 
     private void OnWsButtonBoxMessage(string json, string remoteIp, Func<string, Task> reply)
     {
-        ButtonEventMessage evt;
+        WsControlMessage ctrl;
         try
         {
-            evt = ButtonBoxProtocol.ParseAndVerify(json);
+            ctrl = ButtonBoxProtocol.ParseControlMessage(json);
         }
         catch (Exception ex)
         {
@@ -242,6 +333,69 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
+        // 1. Trackpad events (allowed whenever not emergency-disabled & not UIPI-blocked, even on game menus!)
+        if (ctrl.Trackpad is { } tp)
+        {
+            if (_isEmergencyDisabled || _foreground.HasUipiBlockedElevationMismatch)
+            {
+                return;
+            }
+            switch (tp.Type)
+            {
+                case "mouse_move":
+                    _scanInjector.MoveMouseRelative(tp.Dx, tp.Dy);
+                    break;
+                case "mouse_click":
+                    _scanInjector.MouseClick(tp.Button, tp.Action);
+                    break;
+                case "mouse_scroll":
+                    _scanInjector.MouseScroll(tp.Dx, tp.Dy);
+                    break;
+            }
+            return;
+        }
+
+        // 2. Transmission & Keymap sync commands
+        if (ctrl.Type == "set_transmission" && !string.IsNullOrWhiteSpace(ctrl.TransmissionMode))
+        {
+            TransmissionMode = ctrl.TransmissionMode;
+            _ = reply(JsonSerializer.Serialize(new { v = 1, type = "transmission_state", mode = TransmissionMode }));
+            return;
+        }
+        if (ctrl.Type == "keymap_get")
+        {
+            _ = reply(_keymap.ExportKeymapJson());
+            return;
+        }
+        if (ctrl.Type == "keymap_set" && !string.IsNullOrWhiteSpace(ctrl.ActionId) && !string.IsNullOrWhiteSpace(ctrl.Key))
+        {
+            ushort sc;
+            bool ext;
+            if (ctrl.ScanCode is ushort providedSc && providedSc > 0)
+            {
+                sc = providedSc;
+                ext = ctrl.Extended ?? false;
+            }
+            else if (!Ets2Keymap.TryResolveScanCode(ctrl.Key, out sc, out ext))
+            {
+                _ = reply(ButtonBoxProtocol.SerializeAck(0, 0, ctrl.ActionId, "invalid", $"Unknown key '{ctrl.Key}'"));
+                return;
+            }
+
+            bool ok = _keymap.UpdateBinding(ctrl.ActionId, ctrl.Key, sc, ext);
+            _ = reply(_keymap.ExportKeymapJson());
+            if (ok) LogAdded?.Invoke($"Keymap updated via phone: {ctrl.ActionId} -> {ctrl.Key} (0x{sc:X2})");
+            return;
+        }
+        if (ctrl.Type == "keymap_reset")
+        {
+            _keymap.ResetToDefaults();
+            _ = reply(_keymap.ExportKeymapJson());
+            LogAdded?.Invoke("Keymap reset to defaults via phone.");
+            return;
+        }
+
+        var evt = ctrl.ButtonEvent!;
         var sessionStatus = _session.ValidateButtonEvent(evt.SessionId, evt.Sequence, DateTimeOffset.UtcNow);
         if (sessionStatus == ButtonValidationStatus.WrongSession)
         {
@@ -268,8 +422,15 @@ public sealed class CompanionCoordinator : IDisposable
             return;
         }
 
+        // Sync direct gear button with simulator/estimated state immediately
+        if (evt.ButtonId == "gear_park") { _simulator.SetGear(0); _estimatedSimulator.SetGear(0); }
+        else if (evt.ButtonId == "gear_reverse") { _simulator.SetGear(1); _estimatedSimulator.SetGear(1); }
+        else if (evt.ButtonId == "gear_neutral") { _simulator.SetGear(2); _estimatedSimulator.SetGear(2); }
+        else if (evt.ButtonId == "gear_drive") { _simulator.SetGear(3); _estimatedSimulator.SetGear(3); }
+
         var profile = ResolveActiveProfile();
-        if (profile is null || !profile.EnableButtonBox)
+        bool isDirectGear = evt.ButtonId is "gear_park" or "gear_reverse" or "gear_neutral" or "gear_drive";
+        if (profile is null || (!profile.EnableButtonBox && !isDirectGear))
         {
             _ = reply(ButtonBoxProtocol.SerializeAck(evt.SessionId, evt.Sequence, evt.ButtonId, "blocked", $"Target '{_foreground.ProcessName}' not focused/configured"));
             return;
@@ -287,19 +448,48 @@ public sealed class CompanionCoordinator : IDisposable
 
     private async Task BroadcastTelemetryTickAsync()
     {
+        if (!_isReceiverRunning) return;
+
         Ets2TelemetrySnapshot snap;
+        var activeProfile = ResolveActiveProfile();
+
         if (_useSimulator)
         {
+            _simulator.GameName = activeProfile?.GameKind == "gtav" ? "GTA V" : "ETS2";
             snap = _simulator.Step(0.033);
+            _telemetrySource = "sim";
         }
         else if (_renCloudReader.IsConnected && _renCloudReader.LatestSnapshot.SdkActive)
         {
             snap = _renCloudReader.LatestSnapshot;
+            _telemetrySource = "sdk";
         }
         else
         {
-            var funbit = await _funbitRelay.PollOnceAsync().ConfigureAwait(false);
-            snap = funbit ?? _renCloudReader.LatestSnapshot;
+            // Only probe Funbit HTTP :25555 every 5s in background so 33ms loop never stalls on HTTP timeouts
+            var now = DateTimeOffset.UtcNow;
+            if ((now - _lastFunbitProbeUtc).TotalSeconds >= 5.0)
+            {
+                _lastFunbitProbeUtc = now;
+                _lastFunbitSnapshot = await _funbitRelay.PollOnceAsync().ConfigureAwait(false);
+            }
+
+            if (_lastFunbitSnapshot is { SdkActive: true })
+            {
+                snap = _lastFunbitSnapshot;
+                _telemetrySource = "sdk";
+            }
+            else if (_estimateTelemetry && activeProfile is not null)
+            {
+                _estimatedSimulator.GameName = activeProfile.GameKind == "gtav" ? "GTA V" : "ETS2";
+                snap = _estimatedSimulator.Step(0.033);
+                _telemetrySource = "estimated";
+            }
+            else
+            {
+                snap = _renCloudReader.LatestSnapshot;
+                _telemetrySource = "none";
+            }
         }
 
         _latestTelemetry = snap;
@@ -308,10 +498,20 @@ public sealed class CompanionCoordinator : IDisposable
 
         if (envelope.Data.Count > 0 || envelope.Mode == "snapshot")
         {
-            string json = JsonSerializer.Serialize(envelope);
+            string json = JsonSerializer.Serialize(new
+            {
+                v = envelope.Version,
+                type = envelope.Type,
+                mode = envelope.Mode,
+                seq = envelope.Sequence,
+                ts = envelope.TimestampMs,
+                telemetrySource = _telemetrySource,
+                transmissionMode = _buttonBox.TransmissionMode,
+                data = envelope.Data
+            });
             await _wsHost.BroadcastTelemetryJsonAsync(json).ConfigureAwait(false);
         }
-        PublishView();
+        PublishView(force: false);
     }
 
     private void RefreshForeground()
@@ -326,8 +526,109 @@ public sealed class CompanionCoordinator : IDisposable
         }
     }
 
-    private void PublishView()
+    public void RefreshPluginStatus()
     {
+        _pluginStatus = Ets2PluginInstaller.DetectStatus();
+        PublishView(force: true);
+    }
+
+    public async Task<(bool Success, string Message)> InstallEts2PluginAsync()
+    {
+        var res = await Ets2PluginInstaller.InstallPluginAsync().ConfigureAwait(false);
+        _pluginStatus = Ets2PluginInstaller.DetectStatus();
+        LogAdded?.Invoke(res.Message);
+        PublishView(force: true);
+        return res;
+    }
+
+    public void TestKeyBinding(string actionId)
+    {
+        if (_keymap.TryGet(actionId, out var binding))
+        {
+            _scanInjector.Tap(binding.ScanCode, binding.Extended, Math.Max(65, binding.HoldMs), binding.Key);
+            LogAdded?.Invoke($"TEST KEY: {binding.Label} -> {binding.Key}");
+        }
+    }
+
+    public async Task<string> EnableUsbAdbLinkAsync()
+    {
+        string? adbPath = FindAdbExecutable();
+        if (adbPath is null)
+        {
+            string msg = "adb.exe not found in PATH or %LocalAppData%\\Android\\Sdk\\platform-tools.";
+            LogAdded?.Invoke($"USB ADB: {msg}");
+            return msg;
+        }
+
+        int[] ports = [53536, 53537, 5173];
+        var outputs = new List<string>();
+        foreach (int port in ports)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(adbPath, $"reverse tcp:{port} tcp:{port}")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc is not null)
+                {
+                    await proc.WaitForExitAsync().ConfigureAwait(false);
+                    string err = await proc.StandardError.ReadToEndAsync().ConfigureAwait(false);
+                    outputs.Add(proc.ExitCode == 0 ? $"tcp:{port} OK" : $"tcp:{port} ERR({err.Trim()})");
+                }
+            }
+            catch (Exception ex)
+            {
+                outputs.Add($"tcp:{port} EX({ex.Message})");
+            }
+        }
+
+        string summary = $"USB ADB reverse: {string.Join(", ", outputs)}";
+        LogAdded?.Invoke(summary);
+        return summary;
+    }
+
+    private static string? FindAdbExecutable()
+    {
+        string localSdk = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Android", "Sdk", "platform-tools", "adb.exe");
+        string[] candidates =
+        [
+            localSdk,
+            @"C:\Program Files (x86)\Android\android-sdk\platform-tools\adb.exe",
+            @"C:\platform-tools\adb.exe"
+        ];
+        foreach (string c in candidates)
+        {
+            if (File.Exists(c)) return c;
+        }
+
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string full = Path.Combine(dir.Trim(), "adb.exe");
+                if (File.Exists(full)) return full;
+            }
+        }
+        return null;
+    }
+
+    private void PublishView(bool force = true)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (!force && (now - _lastViewPublishedUtc).TotalMilliseconds < 66)
+        {
+            return;
+        }
+        _lastViewPublishedUtc = now;
+
         var m = _session.SnapshotMetrics();
         var profile = ResolveActiveProfile();
         string fgProc = string.IsNullOrWhiteSpace(_foreground.ProcessName) ? "None" : $"{_foreground.ProcessName}.exe";
@@ -335,28 +636,60 @@ public sealed class CompanionCoordinator : IDisposable
             ? ""
             : (_foreground.WindowTitle.Length > 48 ? _foreground.WindowTitle[..48] + "..." : _foreground.WindowTitle);
         string fgDisplay = string.IsNullOrEmpty(fgTitle) ? fgProc : $"{fgProc} — {fgTitle}";
-        string modeLabel = _isEmergencyDisabled
-            ? "EMERGENCY DISABLED"
-            : (profile is not null ? $"ACTIVE ({profile.GameKind.ToUpperInvariant()})" : "IDLE (Focus ETS2 / GTA V)");
+        string modeLabel = !_isReceiverRunning
+            ? "RECEIVER STOPPED"
+            : _isEmergencyDisabled
+                ? "EMERGENCY DISABLED"
+                : (profile is not null ? $"ACTIVE ({profile.GameKind.ToUpperInvariant()})" : "IDLE (Focus ETS2 / GTA V)");
+
+        string telStatus = _telemetrySource switch
+        {
+            "sim" => $"Fake-ETS2 Simulator ({_latestTelemetry.GameName})",
+            "sdk" => _renCloudReader.IsConnected && _renCloudReader.LatestSnapshot.SdkActive
+                ? _renCloudReader.StatusMessage
+                : $"Funbit Live ({_latestTelemetry.GameName})",
+            "estimated" => $"{(profile?.GameKind == "gtav" ? "GTA V" : "ETS2")} Connected — Estimated Speed/RPM" +
+                           (!_pluginStatus.IsInstalled && profile?.GameKind == "ets2" ? " (Install scs-telemetry.dll for full SDK)" : ""),
+            _ => _renCloudReader.StatusMessage
+        };
 
         StateUpdated?.Invoke(new CompanionStateView
         {
             ActiveMode = modeLabel,
             ForegroundProcess = fgDisplay,
             MatchedProfile = profile?.DisplayName ?? "None (Safe Fail-Closed)",
+            MatchedProfileId = profile?.ProfileId ?? "",
+            MatchedGameKind = profile?.GameKind ?? "",
+            ProfileOverride = _profileOverride,
+            TransmissionMode = _buttonBox.TransmissionMode,
             ElevationWarning = _foreground.HasUipiBlockedElevationMismatch
                 ? "WARNING: Target game is elevated (Admin) — restart ApexDrive as Administrator!"
                 : "",
-            TelemetryStatus = _useSimulator ? "Fake-ETS2 Simulator Active" : _renCloudReader.StatusMessage,
+            TelemetryStatus = telStatus,
+            TelemetrySource = _telemetrySource,
+            EstimateTelemetry = _estimateTelemetry,
+            PluginInstalled = _pluginStatus.IsInstalled,
+            PluginStatusSummary = _pluginStatus.Summary,
             AdapterStatus = _analogAdapter.StatusDetail,
             PhoneIp = string.IsNullOrWhiteSpace(m.SourceAddress) ? "Not connected" : m.SourceAddress,
             PacketRateHz = m.CurrentPacketRateHz,
+            TotalPackets = m.TotalPacketsReceived,
+            DroppedPackets = m.DroppedPackets,
+            InterArrivalMs = m.LastInterArrivalMs,
             Steering = _latestDrivingPacket?.Steering ?? 0f,
             Accelerator = _latestDrivingPacket?.Accelerator ?? 0f,
             Brake = _latestDrivingPacket?.Brake ?? 0f,
             SpeedKmh = _latestTelemetry.SpeedKmh,
+            Rpm = _latestTelemetry.Rpm,
             GearLabel = _latestTelemetry.GearLabel,
-            TelemetryClients = _wsHost.TelemetryClientCount
+            CurrentGearByte = _buttonBox.CurrentGear,
+            HandbrakeEngaged = _latestDrivingPacket?.IsHandbrakeEngaged ?? false,
+            HeadlightsOn = _latestDrivingPacket?.HeadlightsOn ?? false,
+            TurnIndicator = _latestDrivingPacket?.TurnIndicatorState.ToString() ?? "Off",
+            HornActive = _latestDrivingPacket?.HornActive ?? false,
+            TelemetryClients = _wsHost.TelemetryClientCount,
+            IsReceiverRunning = _isReceiverRunning,
+            IsEmergencyDisabled = _isEmergencyDisabled
         });
     }
 

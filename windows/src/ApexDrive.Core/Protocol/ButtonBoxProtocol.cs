@@ -22,6 +22,27 @@ public sealed record ButtonEventMessage(
     uint Crc32Value
 );
 
+public sealed record TrackpadMessage(
+    int Version,
+    string Type, // "mouse_move" | "mouse_click" | "mouse_scroll"
+    ulong SessionId,
+    double Dx,
+    double Dy,
+    string Button, // "left" | "right" | "middle"
+    string Action  // "tap" | "press" | "release"
+);
+
+public sealed record WsControlMessage(
+    string Type,
+    ButtonEventMessage? ButtonEvent = null,
+    TrackpadMessage? Trackpad = null,
+    string? TransmissionMode = null,
+    string? ActionId = null,
+    string? Key = null,
+    ushort? ScanCode = null,
+    bool? Extended = null
+);
+
 public sealed record ButtonAckMessage(
     [property: JsonPropertyName("v")] int Version,
     [property: JsonPropertyName("type")] string Type,
@@ -117,6 +138,80 @@ public static class ButtonBoxProtocol
     {
         var ack = new ButtonAckMessage(CurrentVersion, "btn_ack", sessionId.ToString(), seq, buttonId, status, reason);
         return JsonSerializer.Serialize(ack);
+    }
+
+    public static WsControlMessage ParseControlMessage(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new ButtonBoxParseException("Expected JSON object.");
+        }
+
+        if (!root.TryGetProperty("v", out var vProp) || vProp.GetInt32() != CurrentVersion)
+        {
+            throw new ButtonBoxParseException("Unsupported or missing protocol version.");
+        }
+
+        string type = root.TryGetProperty("type", out var tProp) ? (tProp.GetString() ?? "") : "";
+        switch (type)
+        {
+            case "btn":
+            case "release_all":
+                return new WsControlMessage(type, ButtonEvent: ParseAndVerify(json));
+
+            case "mouse_move":
+            case "mouse_scroll":
+            {
+                ulong sessionId = TryParseOptionalSessionId(root);
+                double dx = root.TryGetProperty("dx", out var dxP) && dxP.TryGetDouble(out double d1) ? d1 : 0.0;
+                double dy = root.TryGetProperty("dy", out var dyP) && dyP.TryGetDouble(out double d2) ? d2 : 0.0;
+                return new WsControlMessage(type, Trackpad: new TrackpadMessage(CurrentVersion, type, sessionId, dx, dy, "left", "tap"));
+            }
+
+            case "mouse_click":
+            {
+                ulong sessionId = TryParseOptionalSessionId(root);
+                string button = root.TryGetProperty("button", out var bP) ? (bP.GetString() ?? "left") : "left";
+                string action = root.TryGetProperty("action", out var aP) ? (aP.GetString() ?? "tap") : "tap";
+                if (button is not ("left" or "right" or "middle"))
+                    throw new ButtonBoxParseException($"Unsupported mouse button '{button}'.");
+                if (action is not ("tap" or "press" or "release"))
+                    throw new ButtonBoxParseException($"Unsupported mouse action '{action}'.");
+                return new WsControlMessage(type, Trackpad: new TrackpadMessage(CurrentVersion, type, sessionId, 0, 0, button, action));
+            }
+
+            case "set_transmission":
+            {
+                string mode = root.TryGetProperty("mode", out var mP) ? (mP.GetString() ?? "simple_auto") : "simple_auto";
+                return new WsControlMessage(type, TransmissionMode: mode);
+            }
+
+            case "keymap_get":
+            case "keymap_reset":
+                return new WsControlMessage(type);
+
+            case "keymap_set":
+            {
+                string actionId = root.TryGetProperty("actionId", out var aP) ? (aP.GetString() ?? "") : "";
+                string key = root.TryGetProperty("key", out var kP) ? (kP.GetString() ?? "") : "";
+                ushort? scan = root.TryGetProperty("scanCode", out var sP) && sP.TryGetUInt16(out ushort sc) ? sc : null;
+                bool? ext = root.TryGetProperty("extended", out var eP) && (eP.ValueKind == JsonValueKind.True || eP.ValueKind == JsonValueKind.False) ? eP.GetBoolean() : null;
+                return new WsControlMessage(type, ActionId: actionId, Key: key, ScanCode: scan, Extended: ext);
+            }
+
+            default:
+                throw new ButtonBoxParseException($"Unknown message type '{type}'.");
+        }
+    }
+
+    private static ulong TryParseOptionalSessionId(JsonElement root)
+    {
+        if (!root.TryGetProperty("sessionId", out var sProp)) return 0;
+        if (sProp.ValueKind == JsonValueKind.Number && sProp.TryGetUInt64(out ulong num)) return num;
+        if (sProp.ValueKind == JsonValueKind.String && ulong.TryParse(sProp.GetString(), out ulong parsed)) return parsed;
+        return 0;
     }
 
     private static ulong ParseSessionId(JsonElement root)

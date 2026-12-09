@@ -121,7 +121,10 @@ object ControllerStateMachine {
         }
 
         is ControllerAction.SelectGear -> {
-            state.copy(gear = action.gear)
+            state.copy(
+                gear = action.gear,
+                eBrakeEngaged = action.gear == GearPosition.PARK
+            )
         }
 
         ControllerAction.PressPaddleMinus -> {

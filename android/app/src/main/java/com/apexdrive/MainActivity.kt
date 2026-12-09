@@ -6,6 +6,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowInsets
@@ -26,13 +27,17 @@ import com.apexdrive.core.steering.ResponseCurveType
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
+import com.apexdrive.core.steering.ThemeMode
+import com.apexdrive.core.steering.TransportMode
 import com.apexdrive.core.transport.Ets2TelemetryClient
 import com.apexdrive.core.transport.HostDiscoveryClient
 import com.apexdrive.core.transport.UdpSender
+import com.apexdrive.core.transport.WsDrivingClient
 import com.apexdrive.core.ui.ApexDriveTheme
 import com.apexdrive.core.update.AppUpdateManager
 import com.apexdrive.core.update.UpdateState
 import com.apexdrive.feature.ets2.ApexDriveShellScreen
+import com.apexdrive.feature.ets2.KeymappingModal
 import com.apexdrive.feature.onboarding.OnboardingOverlay
 import com.apexdrive.feature.settings.SteeringSettingsScreen
 import com.journeyapps.barcodescanner.ScanContract
@@ -52,7 +57,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private val steeringEngine = SteeringEngine()
     private lateinit var udpSender: UdpSender
+    private lateinit var wsDrivingClient: WsDrivingClient
     private lateinit var ets2Client: Ets2TelemetryClient
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var sendExecutor: java.util.concurrent.ScheduledExecutorService? = null
+    private val latestControllerRef = java.util.concurrent.atomic.AtomicReference(ControllerState.neutral())
     private lateinit var dashLayoutStore: ApexDashLayoutStore
     private lateinit var hapticManager: AndroidHapticFeedbackManager
     private lateinit var hostDiscovery: HostDiscoveryClient
@@ -70,6 +79,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val showOnboardingState = mutableStateOf(false)
     private val currentHostState = mutableStateOf("")
     private val secondaryControlsState = mutableStateOf(SecondaryControlsState())
+    private val transportModeState = mutableStateOf(TransportMode.AUTO)
+    private val themeModeState = mutableStateOf(ThemeMode.DARK)
+    private val transmissionModeState = mutableStateOf("simple_auto")
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
@@ -93,10 +105,33 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         currentHostState.value = initialHost
 
         udpSender = UdpSender(initialHost, initialPort)
+        wsDrivingClient = WsDrivingClient(initialHost, 53536) { udpSender.getSessionId() }
         ets2Client = Ets2TelemetryClient(initialHost, 53537) { udpSender.getSessionId() }
         dashLayoutStore = ApexDashLayoutStore(this)
         hostDiscovery = HostDiscoveryClient(this)
         updateManager = AppUpdateManager(this)
+
+        transportModeState.value = prefs.getString("transport_mode", TransportMode.AUTO.name)
+            ?.let { runCatching { TransportMode.valueOf(it) }.getOrNull() }
+            ?: TransportMode.AUTO
+        themeModeState.value = prefs.getString("theme_mode", ThemeMode.DARK.name)
+            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.DARK
+        transmissionModeState.value = prefs.getString("transmission_mode", "simple_auto") ?: "simple_auto"
+        updateWsDrivingTarget(initialHost)
+
+        val wifiMgr = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        if (wifiMgr != null) {
+            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wifiMgr.createWifiLock(lockMode, "ApexDrive:LowLatency").apply {
+                setReferenceCounted(false)
+            }
+        }
 
         val savedMode = prefs.getString("steer_input_mode", SteeringInputMode.GYRO.name)
             ?.let { runCatching { SteeringInputMode.valueOf(it) }.getOrNull() }
@@ -112,6 +147,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             inputMode = savedMode,
             maxAngleDegrees = prefs.getFloat("steer_max_angle", 90.0f),
             visualMaxWheelDegrees = prefs.getFloat("steer_visual_max", 135.0f),
+            touchWheelMaxDegrees = prefs.getFloat("steer_touch_max", 360.0f),
             deadZoneDegrees = prefs.getFloat("steer_deadzone_deg", 2.0f),
             deadZoneFraction = null,
             sensitivity = prefs.getFloat("steer_sensitivity", 1.0f),
@@ -119,7 +155,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             adaptRatioAt20Percent = prefs.getFloat("steer_adapt_20", 0.40f),
             speedAdaptiveDamping = prefs.getBoolean("steer_speed_damping", true),
             touchSelfCenterOnRelease = prefs.getBoolean("steer_touch_self_center", true),
-            smoothingTimeConstantSeconds = prefs.getFloat("steer_smoothing_sec", 0.035f),
+            smoothingTimeConstantSeconds = prefs.getFloat("steer_smoothing_sec", 0.015f),
             invertDirection = prefs.getBoolean("steer_invert", false)
         )
 
@@ -204,10 +240,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         updateManager.checkForUpdates(silentIfUpToDate = true)
 
         setContent {
-            ApexDriveTheme {
+            val activeThemeMode by remember { themeModeState }
+            val activeTransportMode by remember { transportModeState }
+            val activeTransmissionMode by remember { transmissionModeState }
+            ApexDriveTheme(themeMode = activeThemeMode) {
                 val rawOrientation by remember { rawOrientationState }
                 var settingsVisible by remember { mutableStateOf(false) }
-                val telemetry by udpSender.telemetry.collectAsState()
+                var keymappingVisible by remember { mutableStateOf(false) }
+                val udpTelemetry by udpSender.telemetry.collectAsState()
+                val wsTelemetry by wsDrivingClient.telemetry.collectAsState()
+                val telemetry = remember(udpTelemetry, wsTelemetry, activeTransportMode) {
+                    if (wsTelemetry.isConnected && (!udpTelemetry.isConnected || activeTransportMode == TransportMode.USB_ADB || udpTelemetry.targetHost == "127.0.0.1")) {
+                        wsTelemetry
+                    } else {
+                        udpTelemetry
+                    }
+                }
                 val discoveredHosts by hostDiscovery.hosts.collectAsState()
                 val isScanningHosts by hostDiscovery.isScanning.collectAsState()
                 val updateState by updateManager.state.collectAsState()
@@ -221,17 +269,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val extCalTick by remember { externalCalibrationTickState }
                 val onboardingVisible by remember { showOnboardingState }
 
-                val latestControllerRef = remember { java.util.concurrent.atomic.AtomicReference(ControllerState.neutral()) }
                 val latestSecondaryState by remember { secondaryControlsState }
                 var activeSteeringSettings by remember { mutableStateOf(steeringEngine.settings) }
 
-                // Continuous 60 Hz UDP telemetry transmission (without triggering root Compose recompositions)
-                LaunchedEffect(Unit) {
-                    while (isActive) {
-                        udpSender.sendState(latestControllerRef.get(), latestSecondaryState)
-                        delay(16L)
-                    }
-                }
+                // 100 Hz background ScheduledExecutorService handles packet transmission without Compose main-thread hops
 
                 val ets2Telemetry by ets2Client.telemetry.collectAsState()
                 LaunchedEffect(ets2Telemetry.speedMps, ets2Telemetry.rpm, ets2Telemetry.sdkActive) {
@@ -293,12 +334,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onStateUpdated = { state, secondary ->
                         latestControllerRef.set(state)
                         secondaryControlsState.value = secondary
-                        udpSender.sendState(state, secondary)
+                        dispatchControllerPacket(state, secondary)
                     },
                     onOpenSettings = {
                         hostDiscovery.scanNow(timeoutMs = 1800L)
                         settingsVisible = true
                     },
+                    themeMode = activeThemeMode,
+                    onThemeModeChanged = { nextTheme ->
+                        themeModeState.value = nextTheme
+                        prefs.edit().putString("theme_mode", nextTheme.name).apply()
+                    },
+                    onOpenKeymapping = { keymappingVisible = true },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -348,6 +395,29 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             settingsVisible = false
                             showOnboardingState.value = true
                         },
+                        transportMode = activeTransportMode,
+                        onTransportModeChanged = { nextTransport ->
+                            transportModeState.value = nextTransport
+                            prefs.edit().putString("transport_mode", nextTransport.name).apply()
+                            updateWsDrivingTarget(currentHostState.value)
+                        },
+                        onConnectUsbAdb = {
+                            transportModeState.value = TransportMode.USB_ADB
+                            prefs.edit().putString("transport_mode", TransportMode.USB_ADB.name).apply()
+                            applyHostConnection("127.0.0.1", 53535)
+                        },
+                        transmissionMode = activeTransmissionMode,
+                        onTransmissionModeChanged = { nextTx ->
+                            transmissionModeState.value = nextTx
+                            prefs.edit().putString("transmission_mode", nextTx).apply()
+                            ets2Client.sendTransmissionMode(nextTx)
+                        },
+                        themeMode = activeThemeMode,
+                        onThemeModeChanged = { nextTheme ->
+                            themeModeState.value = nextTheme
+                            prefs.edit().putString("theme_mode", nextTheme.name).apply()
+                        },
+                        onOpenKeymapping = { keymappingVisible = true },
                         onCalibrateNow = {
                             steeringEngine.calibrate(rawOrientation)
                             hapticManager.resetOnCalibration()
@@ -366,6 +436,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                 .putString("steer_input_mode", newSteer.inputMode.name)
                                 .putFloat("steer_max_angle", newSteer.maxAngleDegrees)
                                 .putFloat("steer_visual_max", newSteer.visualMaxWheelDegrees)
+                                .putFloat("steer_touch_max", newSteer.touchWheelMaxDegrees)
                                 .putFloat("steer_deadzone_deg", newSteer.deadZoneDegrees)
                                 .putFloat("steer_sensitivity", newSteer.sensitivity)
                                 .putString("steer_curve", newSteer.responseCurve.name)
@@ -394,6 +465,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             }
                         },
                         onDismiss = { settingsVisible = false }
+                    )
+                }
+
+                if (keymappingVisible) {
+                    KeymappingModal(
+                        ets2Client = ets2Client,
+                        onDismiss = { keymappingVisible = false }
                     )
                 }
 
@@ -481,6 +559,25 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             .apply()
         udpSender.reconnect(clean, udpPort)
         ets2Client.setHost(clean)
+        updateWsDrivingTarget(clean)
+    }
+
+    private fun updateWsDrivingTarget(host: String) {
+        val tm = transportModeState.value
+        val useWs = host.isNotBlank() && (tm == TransportMode.USB_ADB || tm == TransportMode.AUTO || host == "127.0.0.1")
+        wsDrivingClient.setTarget(host, useWs)
+    }
+
+    private fun dispatchControllerPacket(state: ControllerState, secondary: SecondaryControlsState) {
+        val tm = transportModeState.value
+        val host = currentHostState.value
+        val preferWs = host == "127.0.0.1" || tm == TransportMode.USB_ADB || (tm == TransportMode.AUTO && wsDrivingClient.telemetry.value.isConnected)
+        if (preferWs) {
+            wsDrivingClient.sendState(state, secondary)
+        }
+        if (tm != TransportMode.USB_ADB && host != "127.0.0.1") {
+            udpSender.sendState(state, secondary)
+        }
     }
 
     private fun launchQrScanner() {
@@ -524,14 +621,27 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         configureFullscreenEdgeToEdge()
+        runCatching { wifiLock?.acquire() }
         rotationSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        if (sendExecutor == null) {
+            sendExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "ApexDrive-100Hz-Tx").apply { priority = Thread.MAX_PRIORITY }
+            }.also { exec ->
+                exec.scheduleAtFixedRate({
+                    dispatchControllerPacket(latestControllerRef.get(), secondaryControlsState.value)
+                }, 0L, 10L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
         }
     }
 
     override fun onPause() {
         super.onPause()
         sensorManager.unregisterListener(this)
+        sendExecutor?.shutdownNow()
+        sendExecutor = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
         neutralizeInputs()
     }
 
@@ -545,6 +655,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         hostDiscovery.close()
         updateManager.close()
         ets2Client.close()
+        wsDrivingClient.close()
         udpSender.close()
         hapticManager.release()
     }
@@ -558,7 +669,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             ControllerAction.LifecyclePause
         )
         secondaryControlsState.value = pausedSecondary
-        udpSender.sendState(neutral, pausedSecondary)
+        dispatchControllerPacket(neutral, pausedSecondary)
     }
 
     override fun onSensorChanged(event: SensorEvent?) {

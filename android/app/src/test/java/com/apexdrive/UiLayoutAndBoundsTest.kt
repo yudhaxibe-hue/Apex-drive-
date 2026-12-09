@@ -73,7 +73,6 @@ class UiLayoutAndBoundsTest {
             "dpad_control",
             "aux_cluster",
             "gear_selector",
-            "mode_switch_pill",
             "ebrake_control",
             "trim_bar"
         )
@@ -197,7 +196,6 @@ class UiLayoutAndBoundsTest {
             "dpad_control",
             "aux_cluster",
             "gear_selector",
-            "mode_switch_pill",
             "ebrake_control",
             "trim_bar"
         )

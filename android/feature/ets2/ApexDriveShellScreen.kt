@@ -37,6 +37,7 @@ import com.apexdrive.core.motion.Quaternion
 import com.apexdrive.core.steering.SteeringEngine
 import com.apexdrive.core.steering.SteeringInputMode
 import com.apexdrive.core.steering.SteeringSettings
+import com.apexdrive.core.steering.ThemeMode
 import com.apexdrive.core.transport.Ets2TelemetryClient
 import com.apexdrive.core.transport.Ets2TelemetryState
 import com.apexdrive.core.ui.ApexPalette
@@ -50,7 +51,8 @@ enum class ApexDriveMode(val label: String, val icon: ImageVector) {
     HYBRID("HYBRID", Icons.Rounded.ViewQuilt),
     CLUSTER("CLUSTER", Icons.Rounded.Speed),
     BUTTONS("CAB KEYS", Icons.Rounded.GridView),
-    DASHBOARD("SIM DASH", Icons.Rounded.Tune)
+    DASHBOARD("SIM DASH", Icons.Rounded.Tune),
+    TRACKPAD("TRACKPAD", Icons.Rounded.TouchApp)
 }
 
 @Composable
@@ -81,6 +83,9 @@ fun ApexDriveShellScreen(
     onPresetSelected: ((com.apexdrive.core.steering.SimSteeringPreset) -> Unit)? = null,
     onStateUpdated: (ControllerState, SecondaryControlsState) -> Unit,
     onOpenSettings: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.DARK,
+    onThemeModeChanged: (ThemeMode) -> Unit = {},
+    onOpenKeymapping: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val telemetry by ets2Client.telemetry.collectAsState()
@@ -250,6 +255,35 @@ fun ApexDriveShellScreen(
                                     Text(shortName, color = if (active) ApexPalette.AmberGlow else ApexPalette.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                        }
+                        Text("THEME", color = ApexPalette.CyanTelemetry, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            ThemeMode.entries.forEach { tm ->
+                                val active = themeMode == tm
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (active) ApexPalette.CyanTelemetry.copy(alpha = 0.2f) else ApexPalette.SlateSurface)
+                                        .border(1.dp, if (active) ApexPalette.CyanTelemetry else ApexPalette.BrushedBezel, RoundedCornerShape(7.dp))
+                                        .clickable { onThemeModeChanged(tm) }
+                                ) {
+                                    Text(tm.label, color = if (active) ApexPalette.CyanTelemetry else ApexPalette.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenKeymapping()
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().height(34.dp)
+                        ) {
+                            Text("58-Key Keymapping", color = ApexPalette.AmberGlow, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -617,6 +651,14 @@ fun ApexDriveShellScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                    ApexDriveMode.TRACKPAD -> {
+                        TrackpadScreen(
+                            ets2Client = ets2Client,
+                            haptics = hapticController,
+                            isConnected = isConnectedToPc || telemetry.wsConnected,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -722,11 +764,11 @@ fun Ets2HybridCockpitView(
         processedSteering.isCalibrationValid,
         steeringSettings.inputMode
     ) {
-        if (steeringSettings.inputMode == SteeringInputMode.GYRO) {
+        if (steeringSettings.inputMode == SteeringInputMode.GYRO || steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
             hapticController.onSteeringUpdated(
                 rawAngleDegrees = processedSteering.rawAngleDegrees,
                 visualWheelDegrees = processedSteering.visualWheelDegrees,
-                maxAngleDegrees = steeringSettings.maxAngleDegrees,
+                maxAngleDegrees = if (steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) steeringSettings.touchWheelMaxDegrees else steeringSettings.maxAngleDegrees,
                 deadZoneDegrees = steeringSettings.effectiveDeadZoneDegrees(),
                 isCalibrated = processedSteering.isCalibrationValid
             )
@@ -875,7 +917,11 @@ fun Ets2HybridCockpitView(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SteeringWheelView(
                         steeringAngleDegrees = processedSteering.visualWheelDegrees,
-                        maxVisualLockDegrees = steeringSettings.visualMaxWheelDegrees,
+                        maxVisualLockDegrees = if (steeringSettings.inputMode == SteeringInputMode.TOUCH_WHEEL) {
+                            steeringSettings.touchWheelMaxDegrees
+                        } else {
+                            steeringSettings.visualMaxWheelDegrees
+                        },
                         isHornActive = secondaryState.hornActive,
                         onHornPress = {
                             hapticController.triggerTactileControl(TactileControlType.HORN)
@@ -886,7 +932,7 @@ fun Ets2HybridCockpitView(
                         touchSelfCenter = steeringSettings.touchSelfCenterOnRelease,
                         resetTick = combinedCalTick + lifecyclePauseToken,
                         onTouchWheelNormalized = { touchWheelNormalized = it },
-                        wheelSize = 130.dp
+                        wheelSize = 146.dp
                     )
                     SteeringTrimBar(
                         normalizedSteering = processedSteering.normalizedSteering,

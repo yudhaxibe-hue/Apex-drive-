@@ -13,18 +13,19 @@ namespace ApexDrive.Windows.Telemetry;
 /// </summary>
 public sealed class RenCloudSharedMemoryReader : IDisposable
 {
-    private const string MmfName = "Local\\SCSTelemetry";
+    private static readonly string[] MmfNames = ["Local\\SCSTelemetry", "Global\\SCSTelemetry"];
     private const int MmfSize = 32 * 1024;
 
     private readonly object _gate = new();
     private readonly byte[] _buffer = new byte[MmfSize];
     private MemoryMappedFile? _mmf;
     private MemoryMappedViewAccessor? _accessor;
+    private string _activeMmfName = MmfNames[0];
     private Timer? _pollTimer;
     private Ets2TelemetrySnapshot _latest = new() { SdkActive = false };
 
     public bool IsConnected { get; private set; }
-    public string StatusMessage { get; private set; } = "Waiting for Local\\SCSTelemetry";
+    public string StatusMessage { get; private set; } = "Waiting for Local\\SCSTelemetry / Global\\SCSTelemetry";
 
     public Ets2TelemetrySnapshot LatestSnapshot
     {
@@ -50,9 +51,25 @@ public sealed class RenCloudSharedMemoryReader : IDisposable
         {
             if (_accessor is null)
             {
-                _mmf = MemoryMappedFile.OpenExisting(MmfName, MemoryMappedFileRights.Read);
-                _accessor = _mmf.CreateViewAccessor(0, MmfSize, MemoryMappedFileAccess.Read);
-                IsConnected = true;
+                foreach (string name in MmfNames)
+                {
+                    try
+                    {
+                        _mmf = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+                        _accessor = _mmf.CreateViewAccessor(0, MmfSize, MemoryMappedFileAccess.Read);
+                        _activeMmfName = name;
+                        IsConnected = true;
+                        break;
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        DisposeMapping();
+                    }
+                }
+                if (_accessor is null)
+                {
+                    throw new FileNotFoundException("SCSTelemetry shared memory not found.");
+                }
             }
 
             _accessor.ReadArray(0, _buffer, 0, MmfSize);
@@ -62,15 +79,15 @@ public sealed class RenCloudSharedMemoryReader : IDisposable
                 _latest = mapped;
             }
             StatusMessage = mapped.SdkActive
-                ? $"Live ({mapped.GameName}) — {mapped.SpeedKmh:F0} km/h"
-                : "ETS2 shared memory open / waiting for SDK active";
+                ? $"Live ({mapped.GameName} @ {_activeMmfName}) — {mapped.SpeedKmh:F0} km/h"
+                : $"Shared memory open ({_activeMmfName}) / waiting for SDK active";
         }
         catch (FileNotFoundException)
         {
             IsConnected = false;
             DisposeMapping();
             lock (_gate) { _latest = new Ets2TelemetrySnapshot { SdkActive = false }; }
-            StatusMessage = "Waiting for Local\\SCSTelemetry (start ETS2 with scs-telemetry.dll)";
+            StatusMessage = "Waiting for SCSTelemetry (install scs-telemetry.dll & start ETS2)";
         }
         catch (Exception ex)
         {

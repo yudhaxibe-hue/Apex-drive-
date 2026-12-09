@@ -160,4 +160,114 @@ public sealed class ButtonBoxAndTelemetryTests
         controller.ApplyGtaVDrivingDiscreteControls(MakePacket(flags: 0x01, gear: 1, aux: 0x01 | 0x02));
         Assert.Equal(["UP:E"], injector.Events);
     }
+
+    [Fact]
+    public void Ets2Keymap_CreateFallback_ContainsAll58Actions()
+    {
+        var keymap = Ets2Keymap.CreateFallback();
+        Assert.Equal(58, keymap.Actions.Count);
+        Assert.True(keymap.TryGet("gear_shift_up", out _));
+        Assert.True(keymap.TryGet("cam_exterior_cycle", out _));
+        Assert.True(keymap.TryGet("look_right", out _));
+    }
+
+    [Fact]
+    public void ButtonBoxController_SimpleAuto_PrndGearButtonsAndAnalogTransform()
+    {
+        var keymap = Ets2Keymap.CreateFallback();
+        var injector = new FakeScanInjector();
+        var controller = new ButtonBoxController(keymap, injector);
+        var offline = new Ets2TelemetrySnapshot { SdkActive = false };
+
+        Assert.Equal("simple_auto", controller.TransmissionMode);
+
+        // gear_park -> engages Space even when SdkActive == false, and blocks analog W/S
+        var resP = controller.ExecuteButtonEvent(new ButtonEventMessage(1, "btn", 1, 1, "gear_park", ButtonAction.Tap, 0, 0), offline, DateTimeOffset.UtcNow);
+        Assert.Equal("ok", resP.Status);
+        Assert.Contains("TAP:Space:65", injector.Events);
+        var (sP, aP, bP) = controller.TransformAnalogForTransmission(0.5f, 0.9f, 0.2f);
+        Assert.Equal(0.5f, sP);
+        Assert.Equal(0f, aP);
+        Assert.Equal(0f, bP);
+
+        // gear_reverse -> releases Space, Gas drives backward (brake/S channel = accel)
+        injector.Events.Clear();
+        var resR = controller.ExecuteButtonEvent(new ButtonEventMessage(1, "btn", 1, 2, "gear_reverse", ButtonAction.Tap, 0, 0), offline, DateTimeOffset.UtcNow.AddSeconds(1));
+        Assert.Equal("ok", resR.Status);
+        Assert.Contains("TAP:Space:65", injector.Events);
+        var (_, aR, bR) = controller.TransformAnalogForTransmission(0f, 0.8f, 0f);
+        Assert.Equal(0f, aR);
+        Assert.Equal(0.8f, bR);
+
+        // gear_neutral -> blocks movement
+        var resN = controller.ExecuteButtonEvent(new ButtonEventMessage(1, "btn", 1, 3, "gear_neutral", ButtonAction.Tap, 0, 0), offline, DateTimeOffset.UtcNow.AddSeconds(2));
+        Assert.Equal("ok", resN.Status);
+        var (_, aN, bN) = controller.TransformAnalogForTransmission(0f, 0.9f, 0.1f);
+        Assert.Equal(0f, aN);
+        Assert.Equal(0f, bN);
+
+        // gear_drive -> normal forward throttle & brake
+        var resD = controller.ExecuteButtonEvent(new ButtonEventMessage(1, "btn", 1, 4, "gear_drive", ButtonAction.Tap, 0, 0), offline, DateTimeOffset.UtcNow.AddSeconds(3));
+        Assert.Equal("ok", resD.Status);
+        var (_, aD, bD) = controller.TransformAnalogForTransmission(0f, 0.7f, 0.3f);
+        Assert.Equal(0.7f, aD);
+        Assert.Equal(0.3f, bD);
+    }
+
+    [Fact]
+    public void Ets2Keymap_CustomPersistence_SavesLoadsAndResets()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"apexdrive-keymap-{Guid.NewGuid():N}.json");
+        try
+        {
+            var km = Ets2Keymap.CreateFallback();
+            Assert.True(km.UpdateBinding("horn", "B", 48, false, tempPath));
+            Assert.True(File.Exists(tempPath));
+
+            var reloaded = Ets2Keymap.CreateFallback();
+            reloaded.LoadCustomOverrides(tempPath);
+            Assert.True(reloaded.TryGet("horn", out var horn));
+            Assert.Equal("B", horn.Key);
+            Assert.Equal((ushort)48, horn.ScanCode);
+
+            reloaded.ResetToDefaults(tempPath);
+            Assert.False(File.Exists(tempPath));
+            Assert.True(reloaded.TryGet("horn", out var resetHorn));
+            Assert.Equal("H", resetHorn.Key);
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    [Fact]
+    public void ButtonBoxProtocol_ParsesTrackpadAndControlMessages()
+    {
+        var move = ButtonBoxProtocol.ParseControlMessage("""{"v":1,"type":"mouse_move","sessionId":12,"dx":4.5,"dy":-3.2}""");
+        Assert.Equal("mouse_move", move.Type);
+        Assert.NotNull(move.Trackpad);
+        Assert.Equal(4.5, move.Trackpad!.Dx);
+        Assert.Equal(-3.2, move.Trackpad.Dy);
+
+        var click = ButtonBoxProtocol.ParseControlMessage("""{"v":1,"type":"mouse_click","sessionId":12,"button":"right","action":"tap"}""");
+        Assert.Equal("right", click.Trackpad!.Button);
+        Assert.Equal("tap", click.Trackpad.Action);
+
+        var scroll = ButtonBoxProtocol.ParseControlMessage("""{"v":1,"type":"mouse_scroll","sessionId":12,"dx":0,"dy":-2.0}""");
+        Assert.Equal(-2.0, scroll.Trackpad!.Dy);
+
+        var trans = ButtonBoxProtocol.ParseControlMessage("""{"v":1,"type":"set_transmission","mode":"real_auto"}""");
+        Assert.Equal("real_auto", trans.TransmissionMode);
+
+        var keySet = ButtonBoxProtocol.ParseControlMessage("""{"v":1,"type":"keymap_set","sessionId":"12","actionId":"horn","key":"B"}""");
+        Assert.Null(keySet.ScanCode);
+        Assert.True(Ets2Keymap.TryResolveScanCode(keySet.Key, out ushort sc, out bool ext));
+        Assert.Equal((ushort)0x30, sc);
+        Assert.False(ext);
+
+        string exported = Ets2Keymap.CreateFallback().ExportKeymapJson();
+        Assert.Contains("\"type\":\"keymap_state\"", exported);
+        Assert.Contains("\"key\":\"Space\"", exported);
+    }
 }

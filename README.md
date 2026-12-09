@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest">
-    <img src="https://img.shields.io/badge/Latest%20Release-v2.2.2-f59e0b?style=for-the-badge" alt="Latest Release v2.2.2" />
+    <img src="https://img.shields.io/badge/Latest%20Release-v2.3.0-f59e0b?style=for-the-badge" alt="Latest Release v2.3.0" />
   </a>
   <a href="https://apexdrive.space.fast/">
     <img src="https://img.shields.io/badge/Download%20Hub-apexdrive.space.fast-22d3ee?style=for-the-badge" alt="ApexDrive Hub" />
@@ -27,21 +27,33 @@
 
 ---
 
-## Latest Installers (`v2.2.2`)
+## Latest Installers (`v2.3.0`)
 
 > **Download Hub:** [https://apexdrive.space.fast/](https://apexdrive.space.fast/) (includes live SHA-256 checksums, QR pairing generator, and cloud `.apexdash` catalog)
 
 | Platform | Package | Direct Download | Notes |
 |---|---|---|---|
-| **Android (APK)** | `ApexDrive-Android.apk` | [Download APK (v2.2.2)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk) | Signed with persistent release key (`minSdk 26`). Uninstall old debug-signed `v1.x`/`v2.0.1` once if upgrading. |
-| **Windows (x64 Setup)** | `ApexDrive-Windows-x64-Setup.exe` | [Download Setup.exe (v2.2.2)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe) | Self-contained `.NET 8` WPF companion, ViGEmBus Xbox 360 driver support, `scs-sdk-plugin` telemetry, and firewall helper. |
-| **Windows (Portable)** | `ApexDrive-Windows-x64-Portable.zip` | [Download Portable ZIP (v2.2.2)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip) | Extract and run `ApexDrive.Windows.exe` directly. |
-| **macOS (Apple Silicon)** | `ApexDrive-macOS-arm64.dmg` | [Download DMG (v2.2.2)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg) | Drag `ApexDrive Companion.app` to Applications. |
-| **macOS (Installer)** | `ApexDrive-macOS-arm64.pkg` | [Download PKG (v2.2.2)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg) | Double-click macOS package installer. |
+| **Android (APK)** | `ApexDrive-Android.apk` | [Download APK (v2.3.0)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Android.apk) | Signed with persistent release key (`minSdk 26`). Includes Trackpad, ±360° Touch Wheel, USB `:53536`, Analog Dials & Light/Dark UI. |
+| **Windows (x64 Setup)** | `ApexDrive-Windows-x64-Setup.exe` | [Download Setup.exe (v2.3.0)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Setup.exe) | macOS-parity sidebar UI, Light/Dark theme, auto `scs-telemetry.dll` ETS2 plugin installer, 58-key rebinding editor, Simple Auto PRND & ViGEmBus. |
+| **Windows (Portable)** | `ApexDrive-Windows-x64-Portable.zip` | [Download Portable ZIP (v2.3.0)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-Windows-x64-Portable.zip) | Extract and run `ApexDrive.Windows.exe` directly. |
+| **macOS (Apple Silicon)** | `ApexDrive-macOS-arm64.dmg` | [Download DMG (v2.3.0)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.dmg) | Drag `ApexDrive Companion.app` to Applications. Includes Trackpad CGEvent, 58-key editor, USB ADB Link & Light/Dark theme. |
+| **macOS (Installer)** | `ApexDrive-macOS-arm64.pkg` | [Download PKG (v2.3.0)](https://github.com/yudhaxibe-hue/Apex-drive-/releases/latest/download/ApexDrive-macOS-arm64.pkg) | Double-click macOS package installer. |
 
 ---
 
 ## Previous Versions (Click to See Files to Download)
+
+<details>
+<summary><strong>Version v2.2.2</strong> — Click to see files to download (PRND Gear Physics, GTA V Detection & UI Clipping/Jitter Fix)</summary>
+
+- **Android APK:** [ApexDrive-Android.apk](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.2/ApexDrive-Android.apk)
+- **Windows Setup:** [ApexDrive-Windows-x64-Setup.exe](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.2/ApexDrive-Windows-x64-Setup.exe)
+- **Windows Portable:** [ApexDrive-Windows-x64-Portable.zip](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.2/ApexDrive-Windows-x64-Portable.zip)
+- **macOS DMG:** [ApexDrive-macOS-arm64.dmg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.2/ApexDrive-macOS-arm64.dmg)
+- **macOS PKG:** [ApexDrive-macOS-arm64.pkg](https://github.com/yudhaxibe-hue/Apex-drive-/releases/download/v2.2.2/ApexDrive-macOS-arm64.pkg)
+- **Release Notes:** [View v2.2.2 on GitHub Releases](https://github.com/yudhaxibe-hue/Apex-drive-/releases/tag/v2.2.2)
+
+</details>
 
 <details>
 <summary><strong>Version v2.2.1</strong> — Click to see files to download (Interactive Simulator Controls, Cruise Off Fix, D1 Enlarged HUD)</summary>

@@ -84,7 +84,7 @@ public sealed class ViGEmGamepadAdapter : IAnalogDrivingAdapter
 }
 
 /// <summary>
-/// Software PWM scan-code fallback (40 ms period) when ViGEmBus/vJoy is unavailable.
+/// Software PWM scan-code fallback (25 ms period) when ViGEmBus/vJoy is unavailable.
 /// </summary>
 public sealed class PwmKeyboardFallbackAdapter : IAnalogDrivingAdapter
 {
@@ -94,7 +94,7 @@ public sealed class PwmKeyboardFallbackAdapter : IAnalogDrivingAdapter
     private const ushort ScanS = 0x1F;
     private const double SteerThreshold = 0.16;
     private const double PedalThreshold = 0.12;
-    private const int PeriodMs = 40;
+    private const int PeriodMs = 25;
 
     private readonly IScanCodeInjector _injector;
     private readonly Timer _timer;
@@ -104,9 +104,9 @@ public sealed class PwmKeyboardFallbackAdapter : IAnalogDrivingAdapter
     private float _brake;
     private int _tickPhase;
 
-    public string DisplayName => "PWM Scan-Code Fallback (40 ms)";
+    public string DisplayName => "PWM Scan-Code Fallback (25 ms)";
     public bool IsAvailable => true;
-    public string StatusDetail => "Active (PWM fallback over SendInput scan codes)";
+    public string StatusDetail => "Active (25 ms PWM fallback over SendInput scan codes)";
 
     public PwmKeyboardFallbackAdapter(IScanCodeInjector injector)
     {

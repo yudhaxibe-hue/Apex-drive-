@@ -18,6 +18,13 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import kotlin.random.Random
 
+data class KeymapEntry(
+    val actionId: String,
+    val label: String,
+    val group: String,
+    val key: String
+)
+
 /**
  * Pure-JDK RFC 6455 WebSocket client for ApexDrive :53537 ETS2 Telemetry & Button Box channel.
  * - Shares exact sessionId with UdpSender (:53535)
@@ -52,6 +59,9 @@ class Ets2TelemetryClient(
 
     private val _incomingDashJson = MutableStateFlow<String?>(null)
     val incomingDashJson: StateFlow<String?> = _incomingDashJson.asStateFlow()
+
+    private val _keymapEntries = MutableStateFlow<List<KeymapEntry>>(emptyList())
+    val keymapEntries: StateFlow<List<KeymapEntry>> = _keymapEntries.asStateFlow()
 
     init {
         startConnectionLoop()
@@ -119,6 +129,85 @@ class Ets2TelemetryClient(
             put("crc32", crc)
         }.toString()
 
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun sendMouseMove(dx: Double, dy: Double) {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "mouse_move")
+            put("sessionId", sessionId)
+            put("dx", dx)
+            put("dy", dy)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun sendMouseClick(button: String = "left", action: String = "tap") {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "mouse_click")
+            put("sessionId", sessionId)
+            put("button", button)
+            put("action", action)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun sendMouseScroll(dx: Double, dy: Double) {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "mouse_scroll")
+            put("sessionId", sessionId)
+            put("dx", dx)
+            put("dy", dy)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun sendTransmissionMode(mode: String) {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "set_transmission")
+            put("sessionId", sessionId)
+            put("mode", mode)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun requestKeymap() {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "keymap_get")
+            put("sessionId", sessionId)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun setKeymapBinding(actionId: String, key: String) {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "keymap_set")
+            put("sessionId", sessionId)
+            put("actionId", actionId)
+            put("key", key)
+        }.toString()
+        scope.launch { sendTextFrame(json) }
+    }
+
+    fun resetKeymap() {
+        val sessionId = sessionIdProvider().toULong().toString()
+        val json = JSONObject().apply {
+            put("v", 1)
+            put("type", "keymap_reset")
+            put("sessionId", sessionId)
+        }.toString()
         scope.launch { sendTextFrame(json) }
     }
 
@@ -274,6 +363,38 @@ class Ets2TelemetryClient(
                     put("status", "applied")
                 }.toString()
                 scope.launch { sendTextFrame(ack) }
+            }
+        } else if (v == 1 && (type == "keymap_state" || type == "keymap" || type == "keymap_data")) {
+            val arr = obj.optJSONArray("actions") ?: obj.optJSONArray("bindings") ?: obj.optJSONArray("entries")
+            val actionsObj = if (arr == null) obj.optJSONObject("actions") else null
+            val parsed = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val aid = item.optString("actionId", "").ifBlank { item.optString("id", "") }
+                        if (aid.isNotBlank()) {
+                            val lbl = item.optString("label", "").ifBlank { item.optString("Label", aid) }
+                            val grp = item.optString("group", "").ifBlank { item.optString("Group", "GENERAL") }
+                            val keyStr = item.optString("key", "").ifBlank { item.optString("Key", "") }
+                            add(KeymapEntry(actionId = aid, label = lbl, group = grp, key = keyStr))
+                        }
+                    }
+                } else if (actionsObj != null) {
+                    val keys = actionsObj.keys()
+                    while (keys.hasNext()) {
+                        val aid = keys.next()
+                        val item = actionsObj.optJSONObject(aid) ?: continue
+                        if (aid.isNotBlank()) {
+                            val lbl = item.optString("label", "").ifBlank { item.optString("Label", aid) }
+                            val grp = item.optString("group", "").ifBlank { item.optString("Group", "GENERAL") }
+                            val keyStr = item.optString("key", "").ifBlank { item.optString("Key", "") }
+                            add(KeymapEntry(actionId = aid, label = lbl, group = grp, key = keyStr))
+                        }
+                    }
+                }
+            }
+            if (parsed.isNotEmpty()) {
+                _keymapEntries.value = parsed
             }
         }
     }

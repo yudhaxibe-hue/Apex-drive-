@@ -20,6 +20,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
     case inputMonitor = "Input Monitor"
     case gameDetection = "Game Detection"
     case profiles = "Profiles"
+    case keymapping = "Keymapping"
     case connection = "Connection"
     case settings = "Settings"
 
@@ -31,6 +32,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .inputMonitor: return "steeringwheel"
         case .gameDetection: return "app.badge.checkmark"
         case .profiles: return "slider.horizontal.3"
+        case .keymapping: return "keyboard"
         case .connection: return "wifi"
         case .settings: return "gearshape"
         }
@@ -47,7 +49,11 @@ struct ApexDriveApp: App {
         WindowGroup("ApexDrive Companion") {
             MainCompanionView(coordinator: coordinator, selectedTab: $selectedTab)
                 .frame(minWidth: 920, minHeight: 620)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(
+                    coordinator.appearanceMode == .system
+                        ? nil
+                        : (coordinator.appearanceMode == .dark ? .dark : .light)
+                )
         }
     }
 }
@@ -67,7 +73,7 @@ struct MainCompanionView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("APEXDRIVE")
                             .font(.headline.monospaced())
-                            .foregroundColor(.white)
+                            .foregroundColor(.primary)
                         Text("macOS Companion")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -131,7 +137,7 @@ struct MainCompanionView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
-                        .background(Color.white.opacity(0.08))
+                        .background(Color.primary.opacity(0.08))
                         .cornerRadius(8)
                     }
                     .buttonStyle(.plain)
@@ -139,7 +145,7 @@ struct MainCompanionView: View {
                 .padding(12)
             }
             .frame(width: 225)
-            .background(Color(red: 0.08, green: 0.09, blue: 0.11))
+            .background(Color(nsColor: .controlBackgroundColor))
 
             Divider()
 
@@ -155,6 +161,8 @@ struct MainCompanionView: View {
                         GameDetectionView(coordinator: coordinator)
                     case .profiles:
                         ProfilesView(coordinator: coordinator)
+                    case .keymapping:
+                        KeymappingView(coordinator: coordinator)
                     case .connection:
                         ConnectionView(coordinator: coordinator)
                     case .settings:
@@ -164,7 +172,7 @@ struct MainCompanionView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .background(Color(red: 0.10, green: 0.11, blue: 0.13))
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 }
@@ -239,6 +247,51 @@ struct HomeDashboardView: View {
             }
 
             ActiveGameProfileCard(coordinator: coordinator)
+
+            // Quick Transmission & USB ADB Link Controls
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Transmission & Speedometer")
+                        .font(.headline)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Estimate Speedometer / RPM from Controller", isOn: $coordinator.estimateTelemetryFromController)
+                        .font(.caption)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("USB ADB Link")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(
+                            title: coordinator.usbAdbConnected ? "USB LINKED" : "NOT LINKED",
+                            color: coordinator.usbAdbConnected ? .green : .secondary
+                        )
+                    }
+                    Text(coordinator.usbAdbStatus)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                    Button("Enable USB ADB Link") {
+                        coordinator.enableUsbAdbLink()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+            }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 InfoCard(title: "Phone Status", value: coordinator.isPhoneConnected ? "Connected (\(coordinator.phoneIpAddress))" : "Waiting on UDP :\(coordinator.port)", subtitle: String(format: "%.1f Hz • %llu packets", coordinator.metrics.currentPacketRateHz, coordinator.metrics.totalPacketsReceived))
@@ -386,6 +439,51 @@ struct GameDetectionView: View {
 
             ActiveGameProfileCard(coordinator: coordinator)
 
+            // Quick Transmission & USB ADB Link Controls
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Transmission & Speedometer")
+                        .font(.headline)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Estimate Speedometer / RPM from Controller", isOn: $coordinator.estimateTelemetryFromController)
+                        .font(.caption)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("USB ADB Link")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(
+                            title: coordinator.usbAdbConnected ? "USB LINKED" : "NOT LINKED",
+                            color: coordinator.usbAdbConnected ? .green : .secondary
+                        )
+                    }
+                    Text(coordinator.usbAdbStatus)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                    Button("Enable USB ADB Link") {
+                        coordinator.enableUsbAdbLink()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 Text("Profile Resolution")
                     .font(.headline)
@@ -417,6 +515,51 @@ struct GameDetectionView: View {
 
             // Spec §7.4 Local Browser & TextEdit Verification Helpers
             ActiveGameProfileCard(coordinator: coordinator)
+
+            // Quick Transmission & USB ADB Link Controls
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Transmission & Speedometer")
+                        .font(.headline)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Estimate Speedometer / RPM from Controller", isOn: $coordinator.estimateTelemetryFromController)
+                        .font(.caption)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("USB ADB Link")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(
+                            title: coordinator.usbAdbConnected ? "USB LINKED" : "NOT LINKED",
+                            color: coordinator.usbAdbConnected ? .green : .secondary
+                        )
+                    }
+                    Text(coordinator.usbAdbStatus)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                    Button("Enable USB ADB Link") {
+                        coordinator.enableUsbAdbLink()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+            }
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Local Verification & Browser Focus Test Targets (Spec §7.4)")
@@ -918,6 +1061,226 @@ struct LabeledKeyField: View {
     }
 }
 
+// MARK: - 4b. Keymapping Editor View (58 Actions)
+struct KeymappingView: View {
+    @ObservedObject var coordinator: CompanionCoordinator
+    @State private var searchText: String = ""
+    @State private var selectedGroup: String = "all"
+    @State private var rebindingActionId: String? = nil
+    @State private var keyMonitor: Any? = nil
+    @State private var feedbackMessage: String = ""
+
+    private let groups = ["all", "engine", "lights", "cruise", "cabin", "hud", "cameras"]
+
+    private static let selectableKeys: [String] = [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "Space", "Enter", "LShift", "LCtrl", "Tab", "Esc",
+        "[", "]", ";", "'", ",", ".", "/", "-", "=",
+        "Up", "Down", "Left", "Right",
+        "PageUp", "PageDown", "Home", "End", "Insert", "Delete",
+        "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+        "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad6",
+        "Numpad7", "Numpad8", "Numpad9", "NumpadPlus", "NumpadMinus", "NumpadDot"
+    ]
+
+    private var filteredEntries: [KeymapActionEntry] {
+        coordinator.keymapEntries.filter { entry in
+            let matchesGroup = (selectedGroup == "all") || (entry.group == selectedGroup)
+            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let matchesSearch = q.isEmpty
+                || entry.label.lowercased().contains(q)
+                || entry.id.lowercased().contains(q)
+                || entry.key.lowercased().contains(q)
+            return matchesGroup && matchesSearch
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("58-Key Action Keymapping")
+                        .font(.largeTitle.bold())
+                    Text("Saved to ~/Library/Application Support/ApexDrive/custom-keymap.json • Syncs live to Android (:53537)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button("Reset Defaults") {
+                    stopKeyCapture()
+                    coordinator.resetKeymapToDefaults()
+                    feedbackMessage = "Reset all 58 keybindings to defaults."
+                }
+                .buttonStyle(.bordered)
+            }
+
+            HStack(spacing: 10) {
+                TextField("Search action, ID, or key...", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 320)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(groups, id: \.self) { grp in
+                            FilterChip(
+                                title: grp == "all" ? "All (\(coordinator.keymapEntries.count))" : grp.capitalized,
+                                isSelected: selectedGroup == grp
+                            ) {
+                                selectedGroup = grp
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !feedbackMessage.isEmpty {
+                Text(feedbackMessage)
+                    .font(.caption.monospaced())
+                    .foregroundColor(.cyan)
+                    .padding(8)
+                    .background(Color.cyan.opacity(0.12))
+                    .cornerRadius(6)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(filteredEntries) { entry in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(entry.label)
+                                    .font(.headline)
+                                Text(entry.group.uppercased())
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.16))
+                                    .foregroundColor(.accentColor)
+                                    .cornerRadius(4)
+                            }
+                            Text("\(entry.id) • mode: \(entry.mode) • default: \(entry.defaultKey)")
+                                .font(.caption2.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button(rebindingActionId == entry.id ? "Press any key..." : "Bind: \(entry.key)") {
+                            if rebindingActionId == entry.id {
+                                stopKeyCapture()
+                            } else {
+                                startKeyCapture(for: entry.id)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(rebindingActionId == entry.id ? .orange : .accentColor)
+
+                        Menu {
+                            ForEach(Self.selectableKeys, id: \.self) { keyOpt in
+                                Button(keyOpt) {
+                                    stopKeyCapture()
+                                    if coordinator.updateKeymapEntry(actionId: entry.id, key: keyOpt) {
+                                        feedbackMessage = "Bound '\(entry.label)' -> \(keyOpt)"
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 24)
+
+                        Button("Test Key") {
+                            let res = coordinator.testKeymapAction(entry.id)
+                            feedbackMessage = "\(entry.label): \(res.reason)"
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(10)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                    .cornerRadius(8)
+                }
+            }
+        }
+        .onDisappear {
+            stopKeyCapture()
+        }
+    }
+
+    private func startKeyCapture(for actionId: String) {
+        stopKeyCapture()
+        rebindingActionId = actionId
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if let mapped = Self.keyName(from: event) {
+                if coordinator.updateKeymapEntry(actionId: actionId, key: mapped) {
+                    feedbackMessage = "Bound '\(actionId)' -> \(mapped)"
+                }
+                stopKeyCapture()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func stopKeyCapture() {
+        rebindingActionId = nil
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    private static func keyName(from event: NSEvent) -> String? {
+        switch event.keyCode {
+        case 49: return "Space"
+        case 36: return "Enter"
+        case 53: return "Esc"
+        case 48: return "Tab"
+        case 56: return "LShift"
+        case 59: return "LCtrl"
+        case 123: return "Left"
+        case 124: return "Right"
+        case 125: return "Down"
+        case 126: return "Up"
+        case 116: return "PageUp"
+        case 121: return "PageDown"
+        case 115: return "Home"
+        case 119: return "End"
+        case 114: return "Insert"
+        case 117: return "Delete"
+        case 120: return "F2"
+        case 99: return "F3"
+        case 118: return "F4"
+        case 96: return "F5"
+        case 97: return "F6"
+        case 98: return "F7"
+        case 100: return "F8"
+        case 82: return "Numpad0"
+        case 83: return "Numpad1"
+        case 84: return "Numpad2"
+        case 85: return "Numpad3"
+        case 86: return "Numpad4"
+        case 88: return "Numpad6"
+        case 89: return "Numpad7"
+        case 91: return "Numpad8"
+        case 92: return "Numpad9"
+        case 65: return "NumpadDot"
+        case 69: return "NumpadPlus"
+        case 78: return "NumpadMinus"
+        default:
+            guard let chars = event.charactersIgnoringModifiers?.uppercased(), !chars.isEmpty else {
+                return nil
+            }
+            if KeyCodeCatalog.keyCode(for: chars) != nil {
+                return chars
+            }
+            return nil
+        }
+    }
+}
+
 // MARK: - 5. Connection View
 struct ConnectionView: View {
     @ObservedObject var coordinator: CompanionCoordinator
@@ -946,6 +1309,17 @@ struct ConnectionView: View {
                                 set: { coordinator.useSimulatorTelemetry = $0 }
                             ))
                             .padding(.top, 6)
+                            Toggle("Estimate Speedometer / RPM from Controller (Live HUD when SDK inactive)", isOn: $coordinator.estimateTelemetryFromController)
+                            HStack(spacing: 10) {
+                                Button("Enable USB ADB Link") {
+                                    coordinator.enableUsbAdbLink()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Text(coordinator.usbAdbStatus)
+                                    .font(.caption.monospaced())
+                                    .foregroundColor(coordinator.usbAdbConnected ? .green : .secondary)
+                            }
+                            .padding(.top, 4)
                         }
                         Spacer()
                         if !coordinator.localIpAddresses.isEmpty,
@@ -1008,10 +1382,77 @@ struct SettingsPermissionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Permissions, Safety & Adapter Limits")
+            Text("Permissions, Appearance & Adapter Limits")
                 .font(.largeTitle.bold())
 
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Appearance & Driving Mode")
+                    .font(.headline)
+                HStack(spacing: 16) {
+                    Picker("Appearance", selection: $coordinator.appearanceMode) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .padding()
+            .background(Color(nsColor: .controlBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .cornerRadius(12)
+
             ActiveGameProfileCard(coordinator: coordinator)
+
+            // Quick Transmission & USB ADB Link Controls
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Transmission & Speedometer")
+                        .font(.headline)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Estimate Speedometer / RPM from Controller", isOn: $coordinator.estimateTelemetryFromController)
+                        .font(.caption)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("USB ADB Link")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(
+                            title: coordinator.usbAdbConnected ? "USB LINKED" : "NOT LINKED",
+                            color: coordinator.usbAdbConnected ? .green : .secondary
+                        )
+                    }
+                    Text(coordinator.usbAdbStatus)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                    Button("Enable USB ADB Link") {
+                        coordinator.enableUsbAdbLink()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+            }
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -1048,6 +1489,51 @@ struct SettingsPermissionsView: View {
 
             // Milestone 5 Live Virtual Gamepad Probe & OS Controller Scanner
             ActiveGameProfileCard(coordinator: coordinator)
+
+            // Quick Transmission & USB ADB Link Controls
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Transmission & Speedometer")
+                        .font(.headline)
+                    Picker("Transmission", selection: $coordinator.transmissionMode) {
+                        Text("Simple Auto (GTA V)").tag(TransmissionMode.simpleAuto)
+                        Text("Real Auto (ETS2)").tag(TransmissionMode.realAuto)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Estimate Speedometer / RPM from Controller", isOn: $coordinator.estimateTelemetryFromController)
+                        .font(.caption)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("USB ADB Link")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(
+                            title: coordinator.usbAdbConnected ? "USB LINKED" : "NOT LINKED",
+                            color: coordinator.usbAdbConnected ? .green : .secondary
+                        )
+                    }
+                    Text(coordinator.usbAdbStatus)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                    Button("Enable USB ADB Link") {
+                        coordinator.enableUsbAdbLink()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .cornerRadius(12)
+            }
 
             VStack(alignment: .leading, spacing: 10) {
                 let report = coordinator.virtualGamepadReport
@@ -1190,7 +1676,7 @@ struct ActiveGameProfileCard: View {
             }
         }
         .padding()
-        .background(Color.white.opacity(0.04))
+        .background(Color(nsColor: .controlBackgroundColor))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(statusColor.opacity(0.35), lineWidth: 1))
         .cornerRadius(12)
     }
@@ -1210,8 +1696,8 @@ struct ActiveGameProfileCard: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .background(isSelected ? accent.opacity(0.24) : Color.white.opacity(0.06))
-            .foregroundColor(isSelected ? .white : .secondary)
+            .background(isSelected ? accent.opacity(0.24) : Color.primary.opacity(0.06))
+            .foregroundColor(isSelected ? .primary : .secondary)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? accent : Color.clear, lineWidth: 1.5))
             .cornerRadius(8)
         }
@@ -1247,7 +1733,7 @@ struct InfoCard: View {
                 .foregroundColor(.secondary)
             Text(value)
                 .font(.headline)
-                .foregroundColor(.white)
+                .foregroundColor(.primary)
                 .lineLimit(2)
             Text(subtitle)
                 .font(.caption2.monospaced())
@@ -1255,7 +1741,8 @@ struct InfoCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.white.opacity(0.04))
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
         .cornerRadius(10)
     }
 }

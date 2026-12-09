@@ -4,6 +4,13 @@ import Network
 public protocol TelemetryButtonBoxDelegate: AnyObject {
     func telemetryServerDidReceiveButton(buttonId: String, action: String, sessionId: String, seq: UInt64) -> (status: String, reason: String)
     func telemetryServerDidRequestReleaseAll()
+    func telemetryServerDidReceiveMouseMove(dx: Double, dy: Double, sessionId: String)
+    func telemetryServerDidReceiveMouseClick(button: String, action: String, sessionId: String)
+    func telemetryServerDidReceiveMouseScroll(dx: Double, dy: Double, sessionId: String)
+    func telemetryServerDidSetTransmissionMode(_ mode: String)
+    func telemetryServerGetKeymapEntries() -> [KeymapActionEntry]
+    func telemetryServerSetKeymap(actionId: String?, key: String?, map: [String: String]?) -> [KeymapActionEntry]
+    func telemetryServerResetKeymap() -> [KeymapActionEntry]
 }
 
 /// Native macOS RFC 6455 WebSocket server on port 53537:
@@ -15,6 +22,10 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
     public private(set) var isListening: Bool = false
     public private(set) var connectedClientCount: Int = 0
     public var useSimulatorTelemetry: Bool = false
+    public var estimateTelemetryFromController: Bool = true
+    public var hasActiveGameProfile: Bool = false
+    public var activeGameName: String = "ETS2"
+    public var transmissionMode: String = "simple_auto"
 
     private enum SimGearMode {
         case park
@@ -158,6 +169,58 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             return
         }
 
+        if type == "mouse_move" {
+            let dx = (obj["dx"] as? NSNumber)?.doubleValue ?? 0.0
+            let dy = (obj["dy"] as? NSNumber)?.doubleValue ?? 0.0
+            delegate?.telemetryServerDidReceiveMouseMove(dx: dx, dy: dy, sessionId: sessionId)
+            return
+        }
+
+        if type == "mouse_click" {
+            let button = (obj["button"] as? String) ?? "left"
+            let clickAction = (obj["action"] as? String) ?? "tap"
+            delegate?.telemetryServerDidReceiveMouseClick(button: button, action: clickAction, sessionId: sessionId)
+            return
+        }
+
+        if type == "mouse_scroll" {
+            let dx = (obj["dx"] as? NSNumber)?.doubleValue ?? 0.0
+            let dy = (obj["dy"] as? NSNumber)?.doubleValue ?? 0.0
+            delegate?.telemetryServerDidReceiveMouseScroll(dx: dx, dy: dy, sessionId: sessionId)
+            return
+        }
+
+        if type == "set_transmission" {
+            let mode = (obj["mode"] as? String) ?? "simple_auto"
+            transmissionMode = (mode == "real_auto") ? "real_auto" : "simple_auto"
+            delegate?.telemetryServerDidSetTransmissionMode(transmissionMode)
+            return
+        }
+
+        if type == "keymap_get" {
+            if let entries = delegate?.telemetryServerGetKeymapEntries() {
+                sendKeymapState(to: conn, entries: entries)
+            }
+            return
+        }
+
+        if type == "keymap_set" {
+            let actionId = obj["actionId"] as? String
+            let key = obj["key"] as? String
+            let map = obj["map"] as? [String: String]
+            if let entries = delegate?.telemetryServerSetKeymap(actionId: actionId, key: key, map: map) {
+                broadcastKeymapState(entries: entries)
+            }
+            return
+        }
+
+        if type == "keymap_reset" {
+            if let entries = delegate?.telemetryServerResetKeymap() {
+                broadcastKeymapState(entries: entries)
+            }
+            return
+        }
+
         guard type == "btn" else { return }
         let canonical = "1|btn|\(sessionId)|\(seq)|\(buttonId)|\(action)"
         let expected = PacketCodec.crc32Checksum(Data(canonical.utf8))
@@ -170,9 +233,9 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             ?? (status: "blocked", reason: "No handler")
         var finalStatus = res.status
         var finalReason = res.reason
-        if useSimulatorTelemetry && (res.status == "ok" || res.status == "blocked") {
+        if (useSimulatorTelemetry || (estimateTelemetryFromController && hasActiveGameProfile)) && (res.status == "ok" || res.status == "blocked") {
             let handled = applySimulatorButton(buttonId: buttonId)
-            if handled {
+            if handled && useSimulatorTelemetry {
                 finalStatus = "ok"
                 finalReason = "Simulator updated"
             }
@@ -180,12 +243,64 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
         sendAck(conn: conn, sessionId: sessionId, seq: seq, buttonId: buttonId, status: finalStatus, reason: finalReason)
     }
 
-    /// Feeds live pedal/gear/handbrake inputs from UDP/WS ControllerPacket (:53535/:53536) into Simulator mode.
-    public func updateSimulatorInputs(throttle: Double, brake: Double, handbrake: Bool, gear: UInt8) {
+    private func buildKeymapPayload(entries: [KeymapActionEntry]) -> Data? {
+        var map: [String: String] = [:]
+        var actionsList: [[String: Any]] = []
+        for entry in entries {
+            map[entry.id] = entry.key
+            actionsList.append([
+                "id": entry.id,
+                "group": entry.group,
+                "label": entry.label,
+                "key": entry.key,
+                "defaultKey": entry.defaultKey,
+                "mode": entry.mode
+            ])
+        }
+        let payload: [String: Any] = [
+            "v": 1,
+            "type": "keymap_state",
+            "map": map,
+            "actions": actionsList
+        ]
+        return try? JSONSerialization.data(withJSONObject: payload)
+    }
+
+    private func sendKeymapState(to conn: NWConnection, entries: [KeymapActionEntry]) {
+        guard let data = buildKeymapPayload(entries: entries) else { return }
+        let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+        let ctx = NWConnection.ContentContext(identifier: "keymap_state", metadata: [meta])
+        conn.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in })
+    }
+
+    private func broadcastKeymapState(entries: [KeymapActionEntry]) {
+        guard let data = buildKeymapPayload(entries: entries) else { return }
+        let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+        let ctx = NWConnection.ContentContext(identifier: "keymap_state", metadata: [meta])
+        for (_, c) in clients {
+            c.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in })
+        }
+    }
+
+    /// Feeds live pedal/gear/handbrake inputs from UDP/WS ControllerPacket (:53535/:53536) into Simulator/Estimated mode.
+    public func updateSimulatorInputs(
+        throttle: Double,
+        brake: Double,
+        handbrake: Bool,
+        gear: UInt8,
+        turnIndicator: UInt8 = 0,
+        headlights: Bool = false
+    ) {
         queue.async { [weak self] in
             guard let self = self else { return }
             self.simThrottle = max(0.0, min(1.0, throttle))
             self.simBrake = max(0.0, min(1.0, brake))
+            if !self.useSimulatorTelemetry {
+                self.simEngineOn = true
+                self.simLeftBlinker = (turnIndicator == 1)
+                self.simRightBlinker = (turnIndicator == 2)
+                self.simLightsOn = headlights
+            }
 
             if self.lastUdpGear != gear {
                 self.lastUdpGear = gear
@@ -363,7 +478,13 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
     private func broadcastTelemetryFrame() {
         guard !clients.isEmpty else { return }
         simTick += 1
-        let active = useSimulatorTelemetry
+        let simActive = useSimulatorTelemetry
+        let estActive = !simActive && estimateTelemetryFromController && hasActiveGameProfile
+        let active = simActive || estActive
+        let telemetrySource = simActive ? "sim" : (estActive ? "estimated" : "sdk")
+        let reportedGameName = simActive
+            ? (activeGameName == "GTA V" ? "GTA V-Mac-Sim" : "ETS2-Mac-Sim")
+            : activeGameName
 
         var reportedGear: Int
         var reportedGearLabel: String
@@ -461,7 +582,9 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
         let dataDict: [String: Any] = [
             "sdkActive": active,
             "paused": false,
-            "gameName": active ? "ETS2-Mac-Sim" : "ETS2",
+            "gameName": reportedGameName,
+            "telemetrySource": telemetrySource,
+            "transmissionMode": transmissionMode,
             "speedMps": speedMps,
             "rpm": rpm,
             "rpmMax": 2500.0,

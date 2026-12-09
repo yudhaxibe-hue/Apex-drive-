@@ -536,16 +536,28 @@ private fun DrawScope.drawReferenceSteeringWheel(canvasSize: Float, highlightRim
         style = Stroke(width = rimThickness * 0.18f)
     )
 
-    // Subtle top 12-o'clock amber stripe on truck wheel rim
+    // Brighter, thicker top 12-o'clock center marker + 3/9-o'clock spoke pointers on wheel rim
+    val markerColor = if (highlightRim) ApexPalette.CyanAccent else Color(0xFFFF981A)
     drawArc(
-        color = if (highlightRim) ApexPalette.CyanAccent else ApexPalette.AmberGlow,
-        startAngle = -96f,
-        sweepAngle = 12f,
+        color = markerColor,
+        startAngle = -98f,
+        sweepAngle = 16f,
         useCenter = false,
         topLeft = Offset(center.x - midRimRadius, center.y - midRimRadius),
         size = Size(midRimRadius * 2f, midRimRadius * 2f),
-        style = Stroke(width = rimThickness * 0.45f, cap = StrokeCap.Butt)
+        style = Stroke(width = rimThickness * 0.72f, cap = StrokeCap.Butt)
     )
+    listOf(-180f, 0f).forEach { spokeAngle ->
+        drawArc(
+            color = markerColor.copy(alpha = 0.65f),
+            startAngle = spokeAngle - 3f,
+            sweepAngle = 6f,
+            useCenter = false,
+            topLeft = Offset(center.x - midRimRadius, center.y - midRimRadius),
+            size = Size(midRimRadius * 2f, midRimRadius * 2f),
+            style = Stroke(width = rimThickness * 0.48f, cap = StrokeCap.Butt)
+        )
+    }
 
     drawCircle(
         color = if (highlightRim) ApexPalette.CyanAccent else Color(0xFF454A56),

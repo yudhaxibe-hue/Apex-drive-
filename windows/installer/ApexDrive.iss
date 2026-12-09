@@ -2,7 +2,7 @@
 ; Compiled in CI or locally via: ISCC.exe /DAppVersion=1.0.0 windows\installer\ApexDrive.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.2.2"
+  #define AppVersion "2.3.0"
 #endif
 
 #ifndef PublishDir

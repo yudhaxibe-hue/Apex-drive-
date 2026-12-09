@@ -41,6 +41,27 @@ jobs:
             -p:Product="ApexDrive Companion" `
             -o windows/publish/win-x64
 
+      - name: Bundle Official RenCloud scs-telemetry.dll (Win64, non-fatal if offline)
+        shell: powershell
+        run: |
+          $pluginsDir = "windows/publish/win-x64/plugins"
+          New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
+          try {
+            $zipPath = "$env:TEMP/rencloud_scs.zip"
+            $extractDir = "$env:TEMP/rencloud_scs"
+            Invoke-WebRequest -Uri "https://github.com/RenCloud/scs-sdk-plugin/releases/download/V.1.12.1/release_v_1_12_1.zip" -OutFile $zipPath -TimeoutSec 30
+            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+            $dll = Get-ChildItem -Path $extractDir -Recurse -Filter "scs-telemetry.dll" | Where-Object { $_.FullName -match "Win64" } | Select-Object -First 1
+            if ($dll) {
+              Copy-Item $dll.FullName "$pluginsDir/scs-telemetry.dll" -Force
+              Write-Host "Bundled $($dll.FullName) into $pluginsDir"
+            } else {
+              Write-Warning "Win64 scs-telemetry.dll not found inside archive."
+            }
+          } catch {
+            Write-Warning "Could not bundle scs-telemetry.dll during build: $_"
+          }
+
       - name: Build Inno Setup Double-Click Installer (.exe)
         shell: powershell
         run: |
@@ -76,8 +97,8 @@ jobs:
 
       - name: Build App Bundle, DMG & PKG
         run: |
-          TAG="${GITHUB_REF_NAME:-v2.2.2}"
-          if [[ "$TAG" != v* ]]; then TAG="v2.2.2"; fi
+          TAG="${GITHUB_REF_NAME:-v2.3.0}"
+          if [[ "$TAG" != v* ]]; then TAG="v2.3.0"; fi
           export APEXDRIVE_VERSION="${TAG#v}"
           chmod +x macos/scripts/build_app.sh
           ./macos/scripts/build_app.sh

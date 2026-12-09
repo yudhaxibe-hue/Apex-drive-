@@ -3,13 +3,68 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
   <Application.Resources>
+    <!-- Live-switchable Theme Brushes (Dark defaults, updated at runtime by ApplyTheme) -->
+    <SolidColorBrush x:Key="BgWindowBrush" Color="#0B0E14"/>
+    <SolidColorBrush x:Key="BgSidebarBrush" Color="#10141D"/>
+    <SolidColorBrush x:Key="BgCardBrush" Color="#141923"/>
+    <SolidColorBrush x:Key="BgInputBrush" Color="#1A202C"/>
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#262E3D"/>
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F0F4F8"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#8E9BAE"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#00E5FF"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#00E676"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF4D5A"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFB300"/>
+
     <Style TargetType="Button">
-      <Setter Property="Background" Value="#1E2430"/>
-      <Setter Property="Foreground" Value="#F0F4F8"/>
-      <Setter Property="BorderBrush" Value="#323A4A"/>
+      <Setter Property="Background" Value="{DynamicResource BgInputBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="12,7"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="6"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SidebarNavButtonStyle" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Padding" Value="12,9"/>
+      <Setter Property="Margin" Value="0,2"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="7"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgInputBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Application.Resources>
 </Application>
