@@ -2,7 +2,7 @@
 ; Compiled in CI or locally via: ISCC.exe /DAppVersion=1.0.0 windows\installer\ApexDrive.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.2.1"
 #endif
 
 #ifndef PublishDir
@@ -13,7 +13,7 @@
 AppId={{8F9C3F1E-6C15-4D1B-9E8E-4A0D3D2B1002}
 AppName=ApexDrive Companion
 AppVersion={#AppVersion}
-AppPublisher=ApexDrive
+AppPublisher=Antigravity • ApexDrive
 AppPublisherURL=https://github.com/yudhaxibe-hue/Apex-drive-
 DefaultDirName={autopf}\ApexDrive
 DefaultGroupName=ApexDrive Companion

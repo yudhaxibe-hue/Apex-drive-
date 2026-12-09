@@ -50,7 +50,7 @@ if [[ -f "$LOGO_PNG" ]] && command -v iconutil >/dev/null 2>&1; then
     ICON_PLIST_ENTRY=$'    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>'
 fi
 
-APP_VERSION="${APEXDRIVE_VERSION:-2.0.0}"
+APP_VERSION="${APEXDRIVE_VERSION:-2.2.1}"
 cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -73,7 +73,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>20000</string>
+    <string>20201</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Antigravity • ApexDrive</string>
 $ICON_PLIST_ENTRY
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
@@ -85,8 +87,9 @@ $ICON_PLIST_ENTRY
 </plist>
 PLIST
 
-echo "Ad-hoc signing app bundle..."
-codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:--}"
+echo "Signing app bundle with identity: $SIGN_IDENTITY..."
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE" >/dev/null 2>&1 || true
 
 # Build drag-and-drop .dmg
 if command -v hdiutil >/dev/null 2>&1; then

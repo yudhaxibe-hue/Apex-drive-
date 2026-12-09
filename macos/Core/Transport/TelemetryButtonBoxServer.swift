@@ -176,7 +176,9 @@ public final class TelemetryButtonBoxServer: @unchecked Sendable {
             "waterTempC": active ? 84.0 : 20.0,
             "batteryVoltage": active ? 27.6 : 0.0,
             "lightsBeamLow": active,
-            "cruiseControlOn": active
+            "cruiseControlOn": active,
+            "cruiseControlKmh": active ? 80.0 : 0.0,
+            "retarderLevel": 0
         ]
         let frame: [String: Any] = [
             "v": 1,

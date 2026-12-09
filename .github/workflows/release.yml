@@ -37,6 +37,8 @@ jobs:
         run: |
           dotnet publish windows/src/ApexDrive.Windows/ApexDrive.Windows.csproj `
             -c Release -r win-x64 --self-contained true `
+            -p:Company="Antigravity" `
+            -p:Product="ApexDrive Companion" `
             -o windows/publish/win-x64
 
       - name: Build Inno Setup Double-Click Installer (.exe)
@@ -74,8 +76,8 @@ jobs:
 
       - name: Build App Bundle, DMG & PKG
         run: |
-          TAG="${GITHUB_REF_NAME:-v2.0.1}"
-          if [[ "$TAG" != v* ]]; then TAG="v2.0.1"; fi
+          TAG="${GITHUB_REF_NAME:-v2.2.1}"
+          if [[ "$TAG" != v* ]]; then TAG="v2.2.1"; fi
           export APEXDRIVE_VERSION="${TAG#v}"
           chmod +x macos/scripts/build_app.sh
           ./macos/scripts/build_app.sh
